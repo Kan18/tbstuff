@@ -19,6 +19,24 @@
   }));
 
   /* ---------- tournaments ---------- */
+  // These entered aliases credit whyuoj in archive records only. Ratings retain
+  // the source identities, and scoped aliases leave other appearances alone.
+  const recordAliases = [
+    { name: 'whyuojaltaccount', sourceUid: 131794481 },
+    { name: 'sernik23_3621', sourceUid: 686899222 },
+    { name: 'deathsized08', sourceUid: 1221122948, tournamentUrl: 'https://challonge.com/ho5pp65r' },
+    { name: 'sammy2468135', sourceUid: 260115917, tournamentUrl: 'https://challonge.com/dnab96i' },
+  ];
+
+  function recordIdentity(uid, enteredName, tournamentUrl) {
+    const username = (enteredName || '').trim().match(/^[a-z0-9_]+/i)?.[0].toLowerCase();
+    const alias = recordAliases.find((item) => item.name === username && item.sourceUid === uid &&
+      (!item.tournamentUrl || item.tournamentUrl === tournamentUrl));
+    return alias ? 706083417 : uid;
+  }
+
+  const ratingGroups = new Map();
+
   function computeTournamentStats(t) {
     const bracketMatches = t.matches.filter((m) => !m.isGroup);
     const progressionMatches = bracketMatches.length ? bracketMatches : t.matches;
@@ -129,15 +147,27 @@
   }
 
   const tournaments = D.tournaments.map((raw, ti) => {
-    const parts = raw.parts.map(([seed, name, members, rawMembers], pi) => ({
-      pi, seed, name, members, rawMembers: rawMembers || [],
-      // Resolved Roblox IDs are numeric; unresolved people use stable
-      // `unresolved:<normalized name>` IDs. Other raw strings are intentionally
-      // ignored placeholders and remain display-only.
-      uids: members.filter((m) => players.has(m)),
-      w: 0, l: 0, gw: 0, gl: 0,
-      progress: 0, placement: null, tied: false, isWinner: false,
-    }));
+    const parts = raw.parts.map(([seed, name, members, rawMembers], pi) => {
+      const enteredMembers = rawMembers || [];
+      const recordMembers = members.map((uid) => {
+        const entered = enteredMembers.find((member) => member[1] === uid);
+        return recordIdentity(uid, entered ? entered[0] : name, raw.url);
+      });
+      const ratingUids = members.filter((uid) => players.has(uid));
+      for (const uid of ratingUids) {
+        if (!ratingGroups.has(uid)) ratingGroups.set(uid, new Set());
+        ratingGroups.get(uid).add(raw.g);
+      }
+      return {
+        pi, seed, name, members: recordMembers,
+        rawMembers: enteredMembers.map(([enteredName, uid]) => [enteredName, recordIdentity(uid, enteredName, raw.url)]),
+        ratingUids,
+        // Unresolved people have stable IDs; ignored placeholders stay display-only.
+        uids: recordMembers.filter((uid) => players.has(uid)),
+        w: 0, l: 0, gw: 0, gl: 0,
+        progress: 0, placement: null, tied: false, isWinner: false,
+      };
+    });
     const matches = raw.matches.map(([ident, round, p1, p2, w, s1, s2, pr1, pr2, st, key, isGroup, groupName]) => ({
       ident, round, p1, p2, w,
       l: w >= 0 ? (w === p1 ? p2 : p1) : -1,
@@ -203,6 +233,9 @@
     // entries/results are appended in chronological order.
     for (const t of list) {
       for (const p of t.parts) {
+        // Keep source accounts accessible for their ratings even when every
+        // archive appearance is credited to an alias's main profile.
+        for (const uid of p.ratingUids) getAgg(uid);
         const uidSet = new Set(p.uids);
         for (const uid of uidSet) {
           const a = getAgg(uid);
@@ -434,7 +467,7 @@
 
   window.TBC = {
     players, playersByRoute, groups, groupsByDate, tournaments, bySlug,
-    agg, aggregatesFor,
+    agg, aggregatesFor, ratingGroups,
     totalMatches, totalEntries,
     ordinal, placementLabel, roundName,
     TYPE_NAMES, bracketTreeLayout,

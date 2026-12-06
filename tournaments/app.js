@@ -1145,7 +1145,7 @@
     const start = row[1];
     const values = row.slice(2);
     const groupsById = new Map(TBC.groups.map((group) => [group.id, group]));
-    const playedGroups = TBC.agg.get(uid)?.groupsSet || new Set();
+    const playedGroups = TBC.ratingGroups.get(uid) || new Set();
     const snapshots = values.map((value, index) => ({
       value,
       snapshot: data.snapshots[start + index],
@@ -1851,7 +1851,7 @@
       if (!points.length) return '';
       const path = points.map((point, index) => (index ? 'L' : 'M') +
         x(point.time).toFixed(2) + ' ' + y(point.value).toFixed(2)).join(' ');
-      const playedGroups = TBC.agg.get(uid)?.groupsSet || new Set();
+      const playedGroups = TBC.ratingGroups.get(uid) || new Set();
       const circles = points.map((point) => {
         const group = groups.get(point.snapshot[0]);
         const played = group ? playedGroups.has(group.idx) : false;
