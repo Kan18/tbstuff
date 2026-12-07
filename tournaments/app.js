@@ -48,7 +48,7 @@
   }
   function playerSearchText(uid) {
     const p = TBC.players.get(uid);
-    return [p?.username, p?.display, ...(entryNamesByPlayer.get(uid) || [])]
+    return [p?.username, p?.robloxUsername, p?.display, ...(entryNamesByPlayer.get(uid) || [])]
       .filter(Boolean).join(' ').toLowerCase();
   }
   function matchingEntryName(uid, query) {
@@ -144,7 +144,6 @@
   }
 
   let ratingHistoryPromise = null;
-  let simulatorSkillHistoryPromise = null;
   let ratingRows = null;
   let peakRatingRows = null;
   let peakRatingSnapshotRows = null;
@@ -186,22 +185,6 @@
       document.head.appendChild(script);
     });
     return ratingHistoryPromise;
-  }
-  function loadSimulatorSkillHistory() {
-    if (window.TBC_SIMULATOR_SKILL_HISTORY) return Promise.resolve(window.TBC_SIMULATOR_SKILL_HISTORY);
-    if (simulatorSkillHistoryPromise) return simulatorSkillHistoryPromise;
-    simulatorSkillHistoryPromise = new Promise((resolve, reject) => {
-      const script = document.createElement('script');
-      script.src = SITE_ROOT + 'simulator-snapshots.js';
-      script.onload = () => resolve(window.TBC_SIMULATOR_SKILL_HISTORY);
-      script.onerror = () => {
-        script.remove();
-        simulatorSkillHistoryPromise = null;
-        reject(new Error('Could not load simulator skill history'));
-      };
-      document.head.appendChild(script);
-    });
-    return simulatorSkillHistoryPromise;
   }
   function playerWithAvatar(uid) {
     return '<span class="player-ident">' + avatarHtml(uid) + playerLink(uid) + '</span>';
@@ -273,6 +256,10 @@
   function tournamentLink(t, label) {
     return '<a href="' + tournamentHref(t) + '">' + esc(label || t.title) + '</a>';
   }
+
+  const ARCHIVE_YEARS = [...new Set(TBC.groups.map((g) => g.year))].sort((a, b) => b - a);
+  const LATEST_TOURNAMENT_DATE = TBC.tournaments.reduce((latest, t) => (t.date > latest ? t.date : latest), '');
+  const ONE_V_ONE_AGG = TBC.aggregatesFor('all', '1v1');
 
   function bracketChipLabel(t) {
     const bits = [];
@@ -619,9 +606,9 @@
     });
   }
 
-  function render(key, title, html, wire) {
+  function render(key, title, html, wire, fullTitleOverride) {
     setNav(key);
-    document.title = (title ? title + ' — ' : '') + 'Tower Battles Tournament Archive';
+    document.title = fullTitleOverride || ((title ? title + ' — ' : '') + 'Tower Battles Tournament Archive');
     const currentUrl = location.origin + location.pathname;
     const canonical = document.querySelector('link[rel="canonical"]');
     const openGraphUrl = document.querySelector('meta[property="og:url"]');
@@ -633,6 +620,11 @@
       playerMatchObserver = null;
     }
     $view.classList.remove('show-predictions');
+    delete $view.dataset.staticRoute;
+    delete $view.dataset.ratingCurrent;
+    delete $view.dataset.ratingCurrentDate;
+    delete $view.dataset.ratingPeak;
+    delete $view.dataset.ratingPeakDate;
     // Scrolling after a large insertion forces Safari to synchronously lay out
     // the whole new page before it can display the route.
     window.scrollTo(0, 0);
@@ -774,97 +766,603 @@
 
   /* ---------- home ---------- */
 
-  function viewHome() {
-    const topChamps = [...TBC.agg.values()]
-      .sort((a, b) => b.wins.length - a.wins.length || b.mw - a.mw)
-      .slice(0, 14);
-    const recent = TBC.groupsByDate.slice(-6).reverse();
-    let html = '<h1>Tower Battles tournament archive</h1>';
+  function rankingTabsHtml(activeTab) {
+    const tabs = [
+      ['current', SITE_ROOT + 'rankings/', 'Current rating'],
+      ['peak', SITE_ROOT + 'rankings/peak/', 'Peak rating'],
+      ['wins', SITE_ROOT + 'rankings/wins/', 'All-time wins'],
+      ['tbc2-wins', SITE_ROOT + 'rankings/tbc2-wins/', 'TBC2 wins'],
+    ];
+    const years = ARCHIVE_YEARS.map((year) =>
+      '<a href="' + SITE_ROOT + 'rankings/' + year + '/"' + (activeTab === String(year) ? ' class="active"' : '') + '>' + year + '</a>'
+    ).join('');
+    return '<div class="tabs">' + tabs.map(([key, href, label]) =>
+      '<a href="' + href + '"' + (activeTab === key ? ' class="active"' : '') + '>' + label + '</a>'
+    ).join('') + '</div><div class="year-bar"><span>By year</span>' + years + '</div>';
+  }
 
-    html += '<div class="kpis">' +
-      statTile('Events', num(TBC.groups.length), 'grouped tournament sessions') +
-      statTile('Brackets', num(TBC.tournaments.length)) +
-      statTile('Players', num(TBC.players.size), 'player records') +
-      statTile('Matches', num(TBC.totalMatches)) +
-      statTile('Team entries', num(TBC.totalEntries)) +
-      '</div>';
+  function ratingSummaryFromHistory(data, uid) {
+    const row = ratingRows?.get(uid);
+    const peakRow = peakRatingRows?.get(uid);
+    const peakSnapRow = peakRatingSnapshotRows?.get(uid);
+    if (!row || row.length < 3 || !peakRow || !peakSnapRow) return null;
+    const lastOffset = row.length - 1;
+    const currentSnapIdx = row[1] + lastOffset - 2;
+    const peakSnapIdx = peakSnapRow[lastOffset];
+    return {
+      uid,
+      current: row[lastOffset],
+      currentDate: data.snapshots[currentSnapIdx]?.[1] || '',
+      peak: peakRow[lastOffset],
+      peakDate: data.snapshots[peakSnapIdx]?.[1] || '',
+      peakSnapshot: peakSnapIdx,
+    };
+  }
 
-    let champs = '<div class="card"><h2>Most tournament wins</h2><div class="tbl-wrap"><table class="tbl"><thead><tr>' +
-      '<th class="rank">#</th><th>Player</th><th class="num">Wins</th><th class="num">Match record</th></tr></thead><tbody>';
-    topChamps.forEach((a, i) => {
-      champs += '<tr><td class="rank">' + (i + 1) + '</td><td>' + playerWithAvatar(a.uid) + '</td>' +
-        '<td class="num">' + a.wins.length + '</td><td class="num">' + wlHtml(a.mw, a.ml) + '</td></tr>';
-    });
-    champs += '</tbody></table></div><p class="small" style="margin-bottom:0"><a href="' + SITE_ROOT + 'players/">All player records →</a></p></div>';
+  function sortedCurrentRatings(data) {
+    return [...ratingRows.keys()]
+      .filter((uid) => TBC.players.has(uid))
+      .map((uid) => ratingSummaryFromHistory(data, uid))
+      .filter(Boolean)
+      .sort((a, b) => {
+        if (b.current !== a.current) return b.current - a.current;
+        return (TBC.agg.get(b.uid)?.mw || 0) - (TBC.agg.get(a.uid)?.mw || 0) ||
+          playerName(a.uid).localeCompare(playerName(b.uid), undefined, { sensitivity: 'base' });
+      });
+  }
 
-    let latest = '<div class="card"><h2>Latest events</h2>';
-    for (const g of recent) {
-      latest += '<div class="event-row"><div class="e-date">' + esc(fmtSpan(g.span)) + '</div>' +
-        '<div class="e-title">' + esc(g.title) + '</div><div class="chips">' +
-        g.tournaments.map((t) => '<a class="chip accent" href="' + tournamentHref(t) + '">' + esc(bracketChipLabel(t)) + '</a>').join('') +
-        '</div></div>';
+  function sortedPeakRatings(data) {
+    return [...ratingRows.keys()]
+      .filter((uid) => TBC.players.has(uid))
+      .map((uid) => ratingSummaryFromHistory(data, uid))
+      .filter(Boolean)
+      .sort((a, b) => {
+        if (b.peak !== a.peak) return b.peak - a.peak;
+        if (b.current !== a.current) return b.current - a.current;
+        return a.peakSnapshot - b.peakSnapshot ||
+          playerName(a.uid).localeCompare(playerName(b.uid), undefined, { sensitivity: 'base' });
+      });
+  }
+
+  function recentFinalsVideoCards(count) {
+    const picks = [];
+    const usedGroups = new Set();
+    const groupsDesc = TBC.groupsByDate.slice().reverse();
+    for (const pass of [0, 1]) {
+      for (const g of groupsDesc) {
+        if (picks.length >= count) break;
+        if (usedGroups.has(g.idx)) continue;
+        for (const t of g.tournaments) {
+          if (picks.length >= count) break;
+          if (pass === 0 && (t.teamSize !== '1v1' || t.session !== 'B')) continue;
+          for (const m of t.matches) {
+            if (picks.length >= count) break;
+            const winSide = m.w === m.p1 ? 0 : m.w === m.p2 ? 1 : -1;
+            const otherSide = winSide === 0 ? 1 : 0;
+            const chosenSide = pass === 0
+              ? (winSide >= 0 && videosForSide(m, winSide).length ? winSide : -1)
+              : (winSide >= 0 && videosForSide(m, winSide).length ? winSide
+                : videosForSide(m, otherSide).length ? otherSide : -1);
+            if (chosenSide < 0) continue;
+            const firstUrl = videosForSide(m, chosenSide)[0]?.[0];
+            const yt = firstUrl ? youtubeVideoSource(firstUrl) : null;
+            if (!yt) continue;
+            if (picks.some((item) => item.t.ti === t.ti && item.m.key === m.key)) continue;
+            const p1 = m.p1 >= 0 ? t.parts[m.p1] : null;
+            const p2 = m.p2 >= 0 ? t.parts[m.p2] : null;
+            const nameOf = (part) => part ? (part.uids.length ? part.uids.map((u) => playerName(u)).join(' & ') : part.name) : 'TBD';
+            picks.push({
+              g, t, m, side: chosenSide, ytId: yt.id,
+              chip: eventBracketChipLabel(g, t),
+              matchup: nameOf(p1) + ' vs ' + nameOf(p2),
+            });
+            usedGroups.add(g.idx);
+            break;
+          }
+          if (usedGroups.has(g.idx)) break;
+        }
+      }
     }
-    latest += '<p class="small" style="margin-bottom:0"><a href="' + SITE_ROOT + 'events/">All events →</a></p></div>';
+    return picks;
+  }
 
-    html += '<div class="grid-2 section">' + champs + latest + '</div>';
+  function homeEventCardHtml(g) {
+    const docs = g.documents.map((url, idx) =>
+      '<a href="' + esc(url) + '" target="_blank" rel="noopener">' + (g.documents.length > 1 ? 'Doc ' + (idx + 1) : 'Doc') + ' ↗</a>'
+    ).join('');
+    const rows = g.tournaments.map((t) => {
+      const isTeam = t.teamSize !== '1v1';
+      const matchCount = t.matches.filter((m) => m.st === 0).length || t.matches.length;
+      const matchLabel = matchCount + (matchCount === 1 ? ' match' : ' matches');
+      const winRecordHtml = (p) => (p.w + p.l > 0)
+        ? '<span class="home-win-rec">won ' + wlHtml(p.w, p.l) + '</span>'
+        : '';
+      const runnerFor = (wi) => {
+        if (t.type === 'RR') {
+          const runners = t.parts.filter((p) => p.placement === 2);
+          return runners.length ? { parts: runners, pi: runners[0].pi } : null;
+        }
+        let fi = t.finalMatchLoser;
+        if (fi === wi) fi = t.finalMatchWinner;
+        if (fi == null || fi < 0 || fi === wi) fi = [...t.finalists].find((pi) => pi !== wi);
+        return (fi != null && fi >= 0) ? { parts: [t.parts[fi]], pi: fi } : null;
+      };
 
-    render('home', '', html);
+      let winnerHtml = '<span class="mut small">No recorded champion</span>';
+      let runnerHtml = '';
+      let vidHtml = '';
+      if (t.winners.length > 1) {
+        winnerHtml = '<span class="eb-cup">🏆</span>' +
+          t.winners.map((wi) => eventEntryHtml(t.parts[wi])).join(' <span class="mut">&amp;</span> ') +
+          '<span class="badge">Co-champions</span>';
+        vidHtml = t.winners.map((wi) => eventVideoButtonsForPart(t, wi)).find(Boolean) || '';
+      } else if (t.winners.length === 1) {
+        const wi = t.winners[0];
+        const wp = t.parts[wi];
+        winnerHtml = '<span class="eb-cup">🏆</span>' + eventEntryHtml(wp) + winRecordHtml(wp);
+        const runner = runnerFor(wi);
+        if (isTeam && runner) {
+          runnerHtml = '<div class="eb-col eb-finalist"><span class="eb-cup">🥈</span>' +
+            runner.parts.map((p) => eventEntryHtml(p)).join('<span class="mut">, </span>') + '</div>';
+        }
+        vidHtml = eventVideoButtonsForPart(t, wi) || (runner ? eventVideoButtonsForPart(t, runner.pi) : '');
+      } else if (t.finalMatchWinner != null && t.finalMatchWinner >= 0) {
+        const wi = t.finalMatchWinner;
+        const wp = t.parts[wi];
+        winnerHtml = '<span class="eb-cup eb-cup-text">1st</span>' + eventEntryHtml(wp) + winRecordHtml(wp);
+        const fi = t.finalMatchLoser;
+        if (isTeam && fi != null && fi >= 0) {
+          runnerHtml = '<div class="eb-col eb-finalist"><span class="eb-cup">🥈</span>' + eventEntryHtml(t.parts[fi]) + '</div>';
+        }
+        vidHtml = eventVideoButtonsForPart(t, wi) || (fi != null && fi >= 0 ? eventVideoButtonsForPart(t, fi) : '');
+      }
+
+      if (isTeam) {
+        return '<div class="home-bracket-row is-team">' +
+          '<div class="home-bracket-col"><a class="chip accent" href="' + tournamentHref(t) + '">' + esc(eventBracketChipLabel(g, t)) + '</a>' +
+          '<span class="home-match-count">' + esc(matchLabel) + '</span></div>' +
+          '<div class="home-team-stack"><div class="eb-col eb-winner">' + winnerHtml + '</div>' + runnerHtml + '</div>' +
+          '<div class="eb-meta">' + vidHtml + '</div>' +
+          '</div>';
+      }
+      return '<div class="home-bracket-row">' +
+        '<div class="eb-bracket"><a class="chip accent" href="' + tournamentHref(t) + '">' + esc(eventBracketChipLabel(g, t)) + '</a></div>' +
+        '<div class="home-match-count">' + esc(matchLabel) + '</div>' +
+        '<div class="eb-col eb-winner">' + winnerHtml + '</div>' +
+        '<div class="eb-meta">' + vidHtml + '</div>' +
+        '</div>';
+    }).join('');
+    return '<article class="event-card">' +
+      '<div class="event-card-head">' +
+      '<h3 class="event-card-title">' + esc(g.title) + '</h3>' +
+      '<div class="event-card-meta"><span>' + esc(fmtSpan(g.span)) + '</span><span>·</span><span>' + VERSION_LABEL[g.tournaments[0].version] + '</span>' +
+      (docs ? '<span>·</span>' + docs : '') +
+      '</div></div>' +
+      '<div class="event-brackets">' + rows + '</div>' +
+      '</article>';
+  }
+
+  function viewHome() {
+    const preservedRatedCard = $view.dataset.staticRoute === 'home'
+      ? $view.querySelector('#home-ratings-card')?.innerHTML || ''
+      : '';
+    const recent = TBC.groupsByDate.slice(-2).reverse();
+    const recentRowBudget = recent.reduce((sum, g) =>
+      sum + g.tournaments.reduce((s, t) => s + (t.teamSize !== '1v1' ? 1.5 : 1), 0), 0);
+    const topPlayerCount = recentRowBudget >= 7.5 ? 9 : 8;
+    const featuredVideos = recentFinalsVideoCards(2);
+    const totalVideos = TBC.tournaments.reduce((sum, t) =>
+      sum + t.matches.reduce((ms, m) => ms + videosForSide(m, 0).length + videosForSide(m, 1).length, 0), 0);
+    const yearChips = ARCHIVE_YEARS.map((year) =>
+      '<a href="' + SITE_ROOT + 'rankings/' + year + '/">' + year + '</a>'
+    ).join('');
+
+    const videoStrip = '<div class="home-videos">' +
+      '<div class="home-videos-head"><span class="home-videos-kicker">Recent finals videos</span>' +
+      '<a href="' + SITE_ROOT + 'videos/">All ' + num(totalVideos) + ' videos →</a></div>' +
+      '<div class="home-videos-grid">' +
+      featuredVideos.map((v) =>
+        '<button class="video-thumb-card" type="button" data-video-open ' +
+        'data-video-tournament="' + esc(v.t.slug) + '" data-video-match="' + v.m.key + '" data-video-side="' + v.side + '" ' +
+        'aria-label="Watch ' + esc(v.g.title + ' ' + v.chip + ' final: ' + v.matchup) + '">' +
+        '<div class="video-thumb-media">' +
+        '<img src="https://i.ytimg.com/vi/' + esc(v.ytId) + '/mqdefault.jpg" alt="' + esc(v.g.title + ' final') + '" loading="eager">' +
+        '<span class="video-thumb-tag">' + esc(v.chip) + '</span>' +
+        '<span class="video-thumb-play" aria-hidden="true">▶</span>' +
+        '</div>' +
+        '<div class="video-thumb-body">' +
+        '<div class="video-thumb-title">' + esc(v.g.title) + '</div>' +
+        '<div class="video-thumb-sub" translate="no">' + esc(v.matchup) + '</div>' +
+        '</div></button>'
+      ).join('') +
+      '</div></div>';
+
+    let html = '<div class="home-top"><div class="home-hero">' +
+      '<h1>Tower Battles Tournament Archive</h1>' +
+      '<p class="home-lede">Brackets, results, player histories, and finals footage from Tower Battles tournaments (2018–present).</p>' +
+      '<div class="home-stats">' +
+      '<span><strong>' + num(TBC.groups.length) + '</strong> tournaments</span>' +
+      '<span>·</span><span><strong>' + num(TBC.tournaments.length) + '</strong> brackets</span>' +
+      '<span>·</span><span><strong>' + num(TBC.players.size) + '</strong> players</span>' +
+      '<span>·</span><span><strong>' + num(TBC.totalMatches) + '</strong> matches</span>' +
+      '</div>' +
+      '<div class="year-bar"><span>By year</span>' + yearChips + '</div>' +
+      '</div>' + videoStrip + '</div>';
+
+    const latestCol = '<section>' +
+      '<div class="section-head"><h2>Latest tournaments</h2>' +
+      '<div class="section-links"><a href="' + SITE_ROOT + 'events/">All ' + num(TBC.groups.length) + ' tournaments →</a></div></div>' +
+      '<div class="events-stack">' + recent.map(homeEventCardHtml).join('') + '</div>' +
+      '</section>';
+
+    const ratedCol = '<section>' +
+      '<div class="section-head"><h2>Top players</h2><span class="mut small" id="home-ratings-date"></span></div>' +
+      '<div class="card home-ratings-card" id="home-ratings-card">' + (preservedRatedCard ||
+      '<p class="mut small" style="margin:0;padding:14px 18px">Loading players…</p>') + '</div></section>';
+
+    html += '<div class="home-grid">' + latestCol + ratedCol + '</div>';
+
+    render('home', '', html, (root) => {
+      const container = root.querySelector('#home-ratings-card');
+      const dateEl = root.querySelector('#home-ratings-date');
+      loadRatingHistory().then((data) => {
+        if (!container || !container.isConnected) return;
+        const topRated = sortedCurrentRatings(data).slice(0, topPlayerCount);
+        const latestDate = data.snapshots[data.snapshots.length - 1]?.[1] || '';
+        if (dateEl && latestDate) dateEl.textContent = 'As of ' + fmtDate(latestDate);
+        const rows = topRated.map((item, index) => {
+          const rec = TBC.agg.get(item.uid);
+          return '<tr><td class="rank">' + (index + 1) + '</td><td>' + playerWithAvatar(item.uid) + '</td>' +
+            '<td class="num"><strong>' + item.current + '</strong></td>' +
+            '<td class="num">' + item.peak + '</td>' +
+            '<td class="num">' + (rec?.wins.length ? '🏆 ' + rec.wins.length : '–') + '</td>' +
+            '<td class="num">' + (rec ? wlHtml(rec.mw, rec.ml) : '–') + '</td></tr>';
+        }).join('');
+        replaceAvatarHtml(container,
+          '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="rank">#</th><th>Player</th><th class="num">Rating</th><th class="num">Peak</th><th class="num">Wins</th><th class="num">Record</th></tr></thead><tbody>' +
+          rows + '</tbody></table></div>' +
+          '<p class="card-foot"><a href="' + SITE_ROOT + 'rankings/">Rankings →</a><a href="' + SITE_ROOT + 'rankings/wins/">Wins →</a><a href="' + SITE_ROOT + 'players/">All players →</a><a href="' + SITE_ROOT + 'compare/">Compare →</a></p>');
+      }).catch(() => {});
+    }, 'Tower Battles Tournament Archive');
+  }
+
+  /* ---------- rankings ---------- */
+
+  function viewRankings(mode) {
+    if (mode === 'wins' || mode === 'tbc2-wins') {
+      const isTbc2 = mode === 'tbc2-wins';
+      const sourceAgg = isTbc2 ? TBC.aggregatesFor('tbc2', 'all') : TBC.agg;
+      const sourceOneVOne = isTbc2 ? TBC.aggregatesFor('tbc2', '1v1') : ONE_V_ONE_AGG;
+      const topList = [...sourceAgg.values()]
+        .filter((a) => !isTbc2 || a.wins.length > 0)
+        .sort((a, b) => TBC.comparePlayersDefault(a, b, sourceOneVOne))
+        .slice(0, 100);
+      const html = '<h1>Rankings</h1>' +
+        rankingTabsHtml(mode) +
+        '<div class="card" id="rankings-card"><div class="card-head"><h2>' +
+        (isTbc2 ? 'TBC2 tournament winners (' + topList.length + ')' : 'Top 100 by tournament wins') +
+        '</h2><span class="mut small">' +
+        (isTbc2 ? 'TBC2 era · Main &amp; Huntsman brackets' : 'All formats · Main &amp; Huntsman brackets') +
+        '</span></div>' +
+        '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="rank">#</th><th>Player</th><th class="num">Wins</th><th class="num">Finals</th><th class="num">Match record</th><th class="num">Win %</th><th class="num">Entries</th><th class="num">Rating</th></tr></thead><tbody>' +
+        topList.map((a, index) =>
+          '<tr><td class="rank">' + (index + 1) + '</td><td>' + playerWithAvatar(a.uid) + '</td>' +
+          '<td class="num"><strong>' + (a.wins.length ? '🏆 ' + a.wins.length : '–') + '</strong></td>' +
+          '<td class="num">' + (a.finals ? wlHtml(a.finalWins, a.finalLosses) : '<span class="mut">–</span>') + '</td>' +
+          '<td class="num">' + wlHtml(a.mw, a.ml) + '</td>' +
+          '<td class="num">' + (a.matches ? pct(a.winRate) : '<span class="mut">–</span>') + '</td>' +
+          '<td class="num" title="' + num(a.events) + ' tournaments">' + num(a.entries.length) + '</td>' +
+          '<td class="num" data-rating-cell="' + esc(String(a.uid)) + '">–</td></tr>'
+        ).join('') +
+        '</tbody></table></div><p class="card-foot"><a href="' + SITE_ROOT + 'rankings/">Current ratings →</a><a href="' + SITE_ROOT + 'rankings/peak/">Peak ratings →</a>' +
+        (isTbc2 ? '<a href="' + SITE_ROOT + 'rankings/wins/">All-time wins →</a>' : '<a href="' + SITE_ROOT + 'rankings/tbc2-wins/">TBC2 wins →</a>') +
+        '<a href="' + SITE_ROOT + 'players/">All players →</a></p></div>';
+      render('rankings', isTbc2 ? 'TBC2 Wins' : 'All-Time Wins', html, (root) => {
+        loadRatingHistory().then((data) => {
+          if (!root.isConnected) return;
+          root.querySelectorAll('[data-rating-cell]').forEach((cell) => {
+            const rawUid = cell.getAttribute('data-rating-cell');
+            const uid = /^\d+$/.test(rawUid) ? Number(rawUid) : rawUid;
+            const summary = ratingSummaryFromHistory(data, uid);
+            if (summary) cell.textContent = String(summary.current);
+          });
+        }).catch(() => {});
+      });
+      return;
+    }
+
+    if (/^\d{4}$/.test(mode)) {
+      const year = Number(mode);
+      if (!ARCHIVE_YEARS.includes(year)) return viewNotFound();
+      const yearGroups = TBC.groupsByDate.filter((g) => g.year === year);
+      const yearTournaments = TBC.tournaments.filter((t) => t.year === year);
+      const yearMatches = yearTournaments.reduce((sum, t) => sum + t.matches.length, 0);
+      const yearAgg = TBC.buildAggregates(yearTournaments);
+      const yearOneVOne = TBC.buildAggregates(yearTournaments.filter((t) => t.teamSize === '1v1'));
+      const yearWinners = [...yearAgg.values()]
+        .sort((a, b) => TBC.comparePlayersDefault(a, b, yearOneVOne))
+        .slice(0, 25);
+      const preservedRatedCard = $view.dataset.staticRoute === 'rankings:' + year
+        ? $view.querySelector('#year-ratings-card')?.innerHTML || ''
+        : '';
+
+      const eventCards = yearGroups.slice().reverse().map(eventCardHtml).join('');
+
+      const html = '<div class="crumb"><a href="' + SITE_ROOT + 'rankings/">Rankings</a> / ' + year + '</div>' +
+        '<h1>' + year + '</h1>' +
+        rankingTabsHtml(String(year)) +
+        '<div class="home-stats year-stats">' +
+        '<span><strong>' + num(yearGroups.length) + '</strong> tournaments</span>' +
+        '<span>·</span><span><strong>' + num(yearTournaments.length) + '</strong> brackets</span>' +
+        '<span>·</span><span><strong>' + num(yearAgg.size) + '</strong> active players</span>' +
+        '<span>·</span><span><strong>' + num(yearMatches) + '</strong> matches</span>' +
+        '</div>' +
+        '<div class="grid-2">' +
+        '<div class="card"><div class="card-head"><h2>Most ' + year + ' tournament wins</h2><span class="mut small">Top 25 active players</span></div>' +
+        '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="rank">#</th><th>Player</th><th class="num">Wins</th><th class="num">Match record</th><th class="num">Entries</th></tr></thead><tbody>' +
+        yearWinners.map((a, index) =>
+          '<tr><td class="rank">' + (index + 1) + '</td><td>' + playerWithAvatar(a.uid) + '</td>' +
+          '<td class="num"><strong>' + (a.wins.length ? '🏆 ' + a.wins.length : '–') + '</strong></td>' +
+          '<td class="num">' + wlHtml(a.mw, a.ml) + '</td><td class="num">' + num(a.entries.length) + '</td></tr>'
+        ).join('') +
+        '</tbody></table></div></div>' +
+        '<div class="card" id="year-ratings-card">' + (preservedRatedCard ||
+          '<div class="card-head"><h2>Top 25 estimated rating (' + year + ')</h2><span class="mut small">Loading ratings…</span></div>') + '</div>' +
+        '</div>' +
+        '<div class="section"><div class="section-head"><h2>All ' + year + ' tournaments (' + yearGroups.length + ')</h2><span class="mut small">Newest first</span></div>' +
+        '<div class="events-stack">' + eventCards + '</div></div>';
+
+      render('rankings', year + ' Rankings & Results', html, (root) => {
+        const container = root.querySelector('#year-ratings-card');
+        loadRatingHistory().then((data) => {
+          if (!container || !container.isConnected) return;
+          let snapIdx = -1;
+          data.snapshots.forEach((s, idx) => { if (Number(s[1].slice(0, 4)) === year) snapIdx = idx; });
+          if (snapIdx < 0) return;
+          const snapDate = data.snapshots[snapIdx][1];
+          const ranked = [...ratingRows.entries()].map(([uid, row]) => {
+            const offset = snapIdx - row[1];
+            const val = offset >= 0 && offset < row.length - 2 ? row[offset + 2] : null;
+            return { uid, rating: val };
+          }).filter((item) => item.rating != null && TBC.players.has(item.uid))
+            .sort((a, b) => b.rating - a.rating || (yearAgg.get(b.uid)?.mw || 0) - (yearAgg.get(a.uid)?.mw || 0) ||
+              playerName(a.uid).localeCompare(playerName(b.uid), undefined, { sensitivity: 'base' }))
+            .slice(0, 25);
+          replaceAvatarHtml(container,
+            '<div class="card-head"><h2>Top 25 estimated rating (' + year + ')</h2><span class="mut small">As of ' + esc(fmtDate(snapDate)) + '</span></div>' +
+            '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="rank">#</th><th>Player</th><th class="num">Rating</th><th class="num">' + year + ' wins</th><th class="num">' + year + ' record</th></tr></thead><tbody>' +
+            ranked.map((item, index) => {
+              const rec = yearAgg.get(item.uid);
+              return '<tr><td class="rank">' + (index + 1) + '</td><td>' + playerWithAvatar(item.uid) + '</td>' +
+                '<td class="num"><strong>' + item.rating + '</strong></td>' +
+                '<td class="num">' + (rec?.wins.length ? '🏆 ' + rec.wins.length : '–') + '</td>' +
+                '<td class="num">' + (rec ? wlHtml(rec.mw, rec.ml) : '<span class="mut">Inactive</span>') + '</td></tr>';
+            }).join('') + '</tbody></table></div>');
+        }).catch(() => {});
+      });
+      return;
+    }
+
+    const isPeak = mode === 'peak';
+    const expectedStatic = isPeak ? 'rankings:peak' : 'rankings:current';
+    const alreadyStatic = $view.dataset.staticRoute === expectedStatic;
+    const preservedHtml = alreadyStatic ? $view.innerHTML : '';
+
+    function renderRatingsPage(data) {
+      const latestDate = data.snapshots[data.snapshots.length - 1]?.[1] || '';
+      const list = (isPeak ? sortedPeakRatings(data) : sortedCurrentRatings(data)).slice(0, 100);
+      const html = isPeak
+        ? '<h1>Rankings</h1>' +
+          rankingTabsHtml('peak') +
+          '<div class="card"><div class="card-head"><h2>Top 100 by peak estimated rating</h2><span class="mut small">Through ' + esc(fmtDate(latestDate)) + ' · All team sizes</span></div>' +
+          '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="rank">#</th><th>Player</th><th class="num">Peak rating</th><th>Peak reached</th><th class="num">Current</th><th class="num">Wins</th><th class="num">Match record</th></tr></thead><tbody>' +
+          list.map((item, index) => {
+            const rec = TBC.agg.get(item.uid);
+            return '<tr><td class="rank">' + (index + 1) + '</td><td>' + playerWithAvatar(item.uid) + '</td>' +
+              '<td class="num"><strong>' + item.peak + '</strong></td>' +
+              '<td class="mut small nowrap">' + esc(fmtDate(item.peakDate)) + '</td>' +
+              '<td class="num">' + item.current + '</td>' +
+              '<td class="num">' + (rec?.wins.length ? '🏆 ' + rec.wins.length : '–') + '</td>' +
+              '<td class="num">' + (rec ? wlHtml(rec.mw, rec.ml) : '–') + '</td></tr>';
+          }).join('') +
+          '</tbody></table></div><p class="card-foot"><a href="' + SITE_ROOT + 'rankings/">Current ratings →</a><a href="' + SITE_ROOT + 'rankings/wins/">All-time wins →</a></p></div>'
+        : '<h1>Rankings</h1>' +
+          rankingTabsHtml('current') +
+          '<div class="card"><div class="card-head"><h2>Top 100 by current estimated rating</h2><span class="mut small">As of ' + esc(fmtDate(latestDate)) + ' · All team sizes</span></div>' +
+          '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="rank">#</th><th>Player</th><th class="num">Rating</th><th class="num">Peak</th><th class="num">Wins</th><th class="num">Match record</th><th>Last seen</th></tr></thead><tbody>' +
+          list.map((item, index) => {
+            const rec = TBC.agg.get(item.uid);
+            return '<tr><td class="rank">' + (index + 1) + '</td><td>' + playerWithAvatar(item.uid) + '</td>' +
+              '<td class="num"><strong>' + item.current + '</strong></td>' +
+              '<td class="num" title="Peak reached ' + esc(fmtDate(item.peakDate)) + '">' + item.peak + '</td>' +
+              '<td class="num">' + (rec?.wins.length ? '🏆 ' + rec.wins.length : '–') + '</td>' +
+              '<td class="num">' + (rec ? wlHtml(rec.mw, rec.ml) : '–') + '</td>' +
+              '<td class="mut small nowrap">' + (rec ? esc(fmtDate(rec.last)) : '–') + '</td></tr>';
+          }).join('') +
+          '</tbody></table></div><p class="card-foot"><a href="' + SITE_ROOT + 'rankings/peak/">Peak ratings →</a><a href="' + SITE_ROOT + 'rankings/wins/">All-time wins →</a><a href="' + SITE_ROOT + 'rankings/tbc2-wins/">TBC2 wins →</a><a href="' + SITE_ROOT + 'players/">All ' + num(TBC.agg.size) + ' players →</a></p></div>';
+      render('rankings', isPeak ? 'Peak Ratings' : 'Rankings', html);
+    }
+
+    if (window.TBC_RATING_HISTORY) {
+      prepareRatingHistory(window.TBC_RATING_HISTORY);
+      renderRatingsPage(window.TBC_RATING_HISTORY);
+      return;
+    }
+
+    const fallback = preservedHtml || (
+      '<h1>Rankings</h1>' +
+      rankingTabsHtml(isPeak ? 'peak' : 'current') +
+      '<div class="card"><p class="mut">Loading estimated ratings…</p></div>'
+    );
+    render('rankings', isPeak ? 'Peak Ratings' : 'Rankings', fallback, (root) => {
+      loadRatingHistory().then((data) => {
+        if (!root.isConnected) return;
+        const { seg } = requestedRoute();
+        if (seg[0] === 'rankings' && (isPeak ? seg[1] === 'peak' : !seg[1])) {
+          renderRatingsPage(data);
+        }
+      }).catch(() => {});
+    });
   }
 
   /* ---------- events ---------- */
 
-  const eventsState = { q: '', year: '', version: '', ts: '' };
+  const eventsState = { q: '', year: '', version: '', ts: '', videos: false };
+
+  function eventEntryHtml(part) {
+    const uids = [...new Set(part.uids || [])];
+    const avatars = uids.length
+      ? '<span class="avatar-stack">' + uids.map((uid) => avatarHtml(uid, 'tiny')).join('') + '</span>'
+      : '';
+    return '<span class="entry-ident compact">' + avatars + '<span class="entry-text">' + entryHtml(part) + '</span></span>';
+  }
+
+  function eventVideoButtonsForPart(t, pi) {
+    if (pi == null || pi < 0) return '';
+    let out = '';
+    for (const m of t.matches) {
+      if (m.p1 === pi && videosForSide(m, 0).length) out += videoButtonHtml(t, m, 0, false);
+      if (m.p2 === pi && videosForSide(m, 1).length) out += videoButtonHtml(t, m, 1, false);
+    }
+    return out;
+  }
+
+  function tournamentHasVideo(t) {
+    return t.matches.some((m) => videosForSide(m, 0).length || videosForSide(m, 1).length);
+  }
+
+  function eventBracketChipLabel(g, t) {
+    const sameTeamSize = new Set(g.tournaments.map((item) => item.teamSize)).size === 1;
+    const titleHasTeamSize = t.teamSize !== 'unknown' &&
+      g.title.toLowerCase().includes(t.teamSize.toLowerCase());
+    const bits = [];
+    if (t.session !== 'unknown') bits.push('Ses ' + t.session);
+    if (BK_SHORT[t.bracketKind]) bits.push(BK_SHORT[t.bracketKind]);
+    if (t.teamSize !== 'unknown' && !titleHasTeamSize && !sameTeamSize) bits.push(t.teamSize);
+    if (t.type !== 'SE') bits.push(t.type);
+    if (!bits.length) bits.push(t.teamSize !== 'unknown' ? t.teamSize : 'Main');
+    return bits.join(' · ');
+  }
+
+  function eventBracketRowHtml(g, t) {
+    let colsHtml = '';
+    if (t.winners.length > 1) {
+      colsHtml = '<div class="eb-col eb-span-2 eb-winner"><span class="eb-cup">🏆</span>' + t.winners.map((wi) =>
+        eventEntryHtml(t.parts[wi]) + eventVideoButtonsForPart(t, wi)
+      ).join(' <span class="mut">&amp;</span> ') + '<span class="badge">Co-champions</span></div>';
+    } else if (t.winners.length === 1) {
+      const wi = t.winners[0];
+      const winnerCol = '<div class="eb-col eb-winner"><span class="eb-cup">🏆</span>' +
+        eventEntryHtml(t.parts[wi]) + eventVideoButtonsForPart(t, wi) + '</div>';
+      let runnerCol = '<div class="eb-col"></div>';
+      if (t.type === 'RR') {
+        const runners = t.parts.filter((p) => p.placement === 2);
+        if (runners.length) {
+          runnerCol = '<div class="eb-col eb-finalist"><span class="eb-cup">🥈</span>' + runners.map((p) =>
+            eventEntryHtml(p) + eventVideoButtonsForPart(t, p.pi)
+          ).join('<span class="mut">, </span>') + '</div>';
+        }
+      } else {
+        let finalistIdx = t.finalMatchLoser;
+        if (finalistIdx === wi) finalistIdx = t.finalMatchWinner;
+        if (finalistIdx == null || finalistIdx < 0 || finalistIdx === wi) {
+          finalistIdx = [...t.finalists].find((pi) => pi !== wi);
+        }
+        if (finalistIdx != null && finalistIdx >= 0) {
+          runnerCol = '<div class="eb-col eb-finalist"><span class="eb-cup">🥈</span>' +
+            eventEntryHtml(t.parts[finalistIdx]) + eventVideoButtonsForPart(t, finalistIdx) + '</div>';
+        }
+      }
+      colsHtml = winnerCol + runnerCol;
+    } else if (t.finalMatchWinner != null && t.finalMatchWinner >= 0) {
+      const first = t.finalMatchWinner;
+      const second = t.finalMatchLoser;
+      colsHtml = '<div class="eb-col"><span class="eb-cup eb-cup-text">1st</span>' +
+        eventEntryHtml(t.parts[first]) + eventVideoButtonsForPart(t, first) +
+        '<span class="badge">No official winner</span></div>' +
+        (second != null && second >= 0
+          ? '<div class="eb-col eb-finalist"><span class="eb-cup">🥈</span>' +
+            eventEntryHtml(t.parts[second]) + eventVideoButtonsForPart(t, second) + '</div>'
+          : '<div class="eb-col"></div>');
+    } else {
+      colsHtml = '<div class="eb-col eb-span-2 mut small">No recorded champion</div>';
+    }
+
+    return '<div class="event-bracket-row">' +
+      '<div class="eb-bracket"><a class="chip accent" href="' + tournamentHref(t) + '">' + esc(eventBracketChipLabel(g, t)) + '</a></div>' +
+      colsHtml +
+      '<div class="eb-meta"><span>' + t.parts.length + ' entries</span></div>' +
+      '</div>';
+  }
+
+  function eventCardHtml(g) {
+    const docs = g.documents.map((url, idx) =>
+      '<a href="' + esc(url) + '" target="_blank" rel="noopener">' + (g.documents.length > 1 ? 'Doc ' + (idx + 1) : 'Doc') + ' ↗</a>'
+    ).join('');
+    return '<article class="event-card">' +
+      '<div class="event-card-head"><h2 class="event-card-title">' + esc(g.title) + '</h2>' +
+      '<div class="event-card-meta"><span>' + esc(fmtSpan(g.span)) + '</span><span>·</span><span>' +
+      VERSION_LABEL[g.tournaments[0].version] + '</span>' + (docs ? '<span>·</span>' + docs : '') + '</div></div>' +
+      '<div class="event-brackets">' + g.tournaments.map((t) => eventBracketRowHtml(g, t)).join('') + '</div>' +
+      '</article>';
+  }
 
   function viewEvents() {
     const years = [...new Set(TBC.groups.map((g) => g.year))].sort((a, b) => b - a);
-    const html = '<h1>Events</h1>' +
+    const html = '<h1>Tournaments</h1>' +
       '<div class="filters">' +
-      '<input type="search" id="ev-q" placeholder="Filter by title…" value="' + esc(eventsState.q) + '">' +
+      '<input type="search" id="ev-q" placeholder="Filter by title or player…" value="' + esc(eventsState.q) + '">' +
       '<select id="ev-year"><option value="">All years</option>' +
       years.map((y) => '<option' + (String(y) === eventsState.year ? ' selected' : '') + '>' + y + '</option>').join('') + '</select>' +
       '<select id="ev-version"><option value="">TBC1 + TBC2</option>' +
       ['tbc1', 'tbc2'].map((v) => '<option value="' + v + '"' + (v === eventsState.version ? ' selected' : '') + '>' + VERSION_LABEL[v] + '</option>').join('') + '</select>' +
       '<select id="ev-ts"><option value="">All team sizes</option>' +
       ['1v1', '2v2', '3v3'].map((v) => '<option' + (v === eventsState.ts ? ' selected' : '') + '>' + v + '</option>').join('') + '</select>' +
+      '<label class="filter-toggle"><input type="checkbox" id="ev-videos"' + (eventsState.videos ? ' checked' : '') + '> Has videos</label>' +
       '<span class="count" id="ev-count"></span>' +
       '</div>' +
-      '<div class="card" id="ev-list"></div>';
+      '<div class="events-stack" id="ev-list"></div>';
 
-    render('events', 'Events', html, (root) => {
+    render('events', 'Tournaments', html, (root) => {
       const $list = root.querySelector('#ev-list');
       const $count = root.querySelector('#ev-count');
+      function bracketMatchesPlayer(t, q) {
+        const featured = new Set([...t.winners, ...(t.finalMatchLoser != null && t.finalMatchLoser >= 0 ? [t.finalMatchLoser] : [])]);
+        return [...featured].some((pi) => {
+          const p = t.parts[pi];
+          return p && (p.name.toLowerCase().includes(q) || p.uids.some((uid) => playerSearchText(uid).includes(q)));
+        });
+      }
       function apply() {
         const q = eventsState.q.trim().toLowerCase();
-        const rows = TBC.groupsByDate.slice().reverse().filter((g) => {
-          if (q && !g.title.toLowerCase().includes(q)) return false;
-          if (eventsState.year && String(g.year) !== eventsState.year) return false;
-          if (eventsState.version && !g.tournaments.some((t) => t.version === eventsState.version)) return false;
-          if (eventsState.ts && !g.tournaments.some((t) => t.teamSize === eventsState.ts)) return false;
-          return true;
-        });
-        $count.textContent = rows.length + ' of ' + TBC.groups.length + ' events';
-        $list.innerHTML = rows.map((g) => {
-          const champs = [];
-          for (const t of g.tournaments) {
-            for (const wi of t.winners) {
-              const label = g.tournaments.length > 1
-                ? '<span class="mut">' + esc(bracketChipLabel(t)) + ':</span> ' : '';
-              champs.push('<div class="e-champ">🏆 ' + label + entryHtml(t.parts[wi]) + '</div>');
-            }
-          }
-          return '<div class="event-row">' +
-            '<div class="e-date">' + esc(fmtSpan(g.span)) + ' · ' + VERSION_LABEL[g.tournaments[0].version] + '</div>' +
-            '<div class="e-title">' + esc(g.title) + '</div>' +
-            '<div class="chips">' + g.tournaments.map((t) =>
-              '<a class="chip accent" href="' + tournamentHref(t) + '">' + esc(bracketChipLabel(t)) + '</a>').join('') + '</div>' +
-            champs.join('') +
-            '</div>';
-        }).join('') || '<p class="mut">No events match those filters.</p>';
+        const filteredGroups = [];
+        let bracketTotal = 0;
+        for (const g of TBC.groupsByDate.slice().reverse()) {
+          if (eventsState.year && String(g.year) !== eventsState.year) continue;
+          const titleHit = !q || g.title.toLowerCase().includes(q);
+          const brackets = g.tournaments.filter((t) => {
+            if (eventsState.version && t.version !== eventsState.version) return false;
+            if (eventsState.ts && t.teamSize !== eventsState.ts) return false;
+            if (eventsState.videos && !tournamentHasVideo(t)) return false;
+            if (!titleHit && !bracketMatchesPlayer(t, q)) return false;
+            return true;
+          });
+          if (!brackets.length) continue;
+          bracketTotal += brackets.length;
+          filteredGroups.push(brackets.length === g.tournaments.length ? g : { ...g, tournaments: brackets });
+        }
+        const bracketFiltered = Boolean(eventsState.videos || eventsState.version || eventsState.ts || q);
+        $count.textContent = bracketFiltered
+          ? filteredGroups.length + ' tournaments · ' + bracketTotal + ' brackets'
+          : filteredGroups.length + ' of ' + TBC.groups.length + ' tournaments';
+        replaceAvatarHtml($list, filteredGroups.map(eventCardHtml).join('') ||
+          '<div class="card"><p class="mut">No tournaments match those filters.</p></div>');
       }
       root.querySelector('#ev-q').addEventListener('input', (e) => { eventsState.q = e.target.value; apply(); });
       root.querySelector('#ev-year').addEventListener('change', (e) => { eventsState.year = e.target.value; apply(); });
       root.querySelector('#ev-version').addEventListener('change', (e) => { eventsState.version = e.target.value; apply(); });
       root.querySelector('#ev-ts').addEventListener('change', (e) => { eventsState.ts = e.target.value; apply(); });
+      root.querySelector('#ev-videos').addEventListener('change', (e) => { eventsState.videos = e.target.checked; apply(); });
       apply();
     });
   }
@@ -890,54 +1388,43 @@
     return entries.filter(([kind]) => !redundantKinds.has(kind));
   }
 
-  function renderChunkedTable(container, head, rows, tableClass) {
-    container.innerHTML = '<div class="tbl-wrap"><table class="tbl' + (tableClass ? ' ' + tableClass : '') + '">' +
-      '<thead>' + head + '</thead><tbody></tbody></table></div>';
-    const tbody = container.querySelector('tbody');
-    let offset = 0;
-    function appendChunk() {
-      if (!tbody.isConnected) return;
-      tbody.insertAdjacentHTML('beforeend', rows.slice(offset, offset + 25).join(''));
-      offset += 25;
-      if (offset < rows.length) setTimeout(appendChunk, 0);
-      else wireAvatars(container);
-    }
-    appendChunk();
-  }
-
-  function renderTournamentEntries(container, t) {
+  function tournamentEntriesTableHtml(t) {
     const order = t.parts.slice().sort((a, b) => a.placement - b.placement || (a.seed || 999) - (b.seed || 999));
     const rows = order.map((p) => '<tr><td class="rank">' + p.placement + (p.tied ? '<span class="mut">T</span>' : '') + '</td>' +
       '<td>' + entryWithAvatars(p, false) + '</td>' +
       '<td class="num">' + (p.seed == null ? '–' : p.seed) + '</td>' +
       '<td class="num">' + wlHtml(p.w, p.l) + '</td>' +
-      '<td>' + resultBadge(t, p) + '</td></tr>');
-    renderChunkedTable(container, '<tr><th class="rank">#</th><th>Entry</th><th class="num">Seed</th>' +
-      '<th class="num">W–L</th><th>Result</th></tr>', rows);
+      '<td>' + resultBadge(t, p) + '</td></tr>').join('');
+    return '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="rank">#</th><th>Entry</th><th class="num">Seed</th>' +
+      '<th class="num">W–L</th><th>Result</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
   }
 
-  function renderTournamentMatches(container, t) {
+  function tournamentMatchesTableHtml(t) {
     const ms = t.matches.slice().sort((a, b) =>
       Number(a.isGroup) - Number(b.isGroup) ||
       (a.groupName || '').localeCompare(b.groupName || '') ||
       a.round - b.round || a.key - b.key);
     const rows = ms.map((m) => {
       const nameOf = (pi, side) => pi >= 0
-        ? '<span class="match-entry-with-video">' + entryWithAvatars(t.parts[pi], true) +
+        ? '<span class="match-entry-with-video">' + eventEntryHtml(t.parts[pi]) +
           videoButtonHtml(t, m, side, false) + '</span>'
         : '<span class="mut">' + (m.st === 0 ? '—' : 'TBD') + '</span>';
-      const b1 = m.w >= 0 && m.w === m.p1, b2 = m.w >= 0 && m.w === m.p2;
-      const scoreCell = m.st !== 0
-        ? '<span class="mut">' + esc(m.st === 1 ? 'open' : 'pending') + '</span>'
-        : junkPair(m.s1, m.s2) ? '<span class="mut">—</span>'
-        : scoreTxt(m.s1) + '–' + scoreTxt(m.s2);
+      if (m.st === 0 && m.w >= 0) {
+        const winSide = m.w === m.p1 ? 0 : 1;
+        const loseSide = winSide === 0 ? 1 : 0;
+        const losePi = winSide === 0 ? m.p2 : m.p1;
+        const isForfeit = m.s1 === -1 || m.s2 === -1;
+        return '<tr><td class="mut small nowrap">' + esc(matchRoundName(t, m)) + '</td>' +
+          '<td style="font-weight:600">' + nameOf(m.w, winSide) + '</td>' +
+          '<td>' + nameOf(losePi, loseSide) + (isForfeit ? ' <span class="badge">FF</span>' : '') + '</td></tr>';
+      }
+      const stLabel = m.st === 1 ? 'Open' : m.st === 2 ? 'Pending' : '—';
       return '<tr><td class="mut small nowrap">' + esc(matchRoundName(t, m)) + '</td>' +
-        '<td' + (b1 ? ' style="font-weight:600"' : '') + '>' + nameOf(m.p1, 0) + '</td>' +
-        '<td class="num nowrap">' + scoreCell + '</td>' +
-        '<td' + (b2 ? ' style="font-weight:600"' : '') + '>' + nameOf(m.p2, 1) + '</td></tr>';
-    });
-    renderChunkedTable(container, '<tr><th>Round</th><th>Entry 1</th><th class="num">Score</th>' +
-      '<th>Entry 2</th></tr>', rows);
+        '<td>' + nameOf(m.p1, 0) + '</td>' +
+        '<td>' + nameOf(m.p2, 1) + ' <span class="badge">' + esc(stLabel) + '</span></td></tr>';
+    }).join('');
+    return '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Round</th><th>Winner</th><th>Opponent</th></tr></thead><tbody>' +
+      rows + '</tbody></table></div>';
   }
 
   function wireTournamentDetails(root, t) {
@@ -964,8 +1451,6 @@
         }, 0);
       });
     };
-    wire('.entries-details', (content) => renderTournamentEntries(content, t));
-    wire('.matches-details', (content) => renderTournamentMatches(content, t));
     wire('.results-details', (content) => replaceAvatarHtml(content, rrMatrixHtml(t)));
   }
 
@@ -974,39 +1459,72 @@
     if (!t) return viewNotFound();
     const g = TBC.groups[t.groupIdx];
 
-    let html = '<div class="crumb"><a href="' + SITE_ROOT + 'events/">Events</a> / ' + esc(g.title) + '</div>' +
-      '<h1>' + esc(t.title) + '</h1>';
-
-    const chips = ['<span class="chip">📅 ' + esc(fmtDate(t.date)) + '</span>',
-      '<span class="chip">' + VERSION_LABEL[t.version] + '</span>'];
-    if (t.session !== 'unknown') chips.push('<span class="chip">Session ' + t.session + '</span>');
-    if (t.bracketKind === 'hunts-bracket') chips.push('<span class="chip">Huntsman bracket</span>');
-    if (t.teamSize !== 'unknown') chips.push('<span class="chip">' + t.teamSize + '</span>');
-    chips.push('<span class="chip">' +
-      esc(t.hasGroups ? 'Groups → ' + (TBC.TYPE_NAMES[t.type] || t.type) : (TBC.TYPE_NAMES[t.type] || t.type)) +
-      '</span>');
-    chips.push('<span class="chip">' + t.parts.length + ' entries</span>');
+    const metaBits = [
+      '<span>' + esc(fmtDate(t.date)) + '</span>',
+      '<span>' + VERSION_LABEL[t.version] + '</span>',
+    ];
+    if (t.session !== 'unknown') metaBits.push('<span>Session ' + esc(t.session) + '</span>');
+    if (t.bracketKind === 'hunts-bracket') metaBits.push('<span>Huntsman bracket</span>');
+    if (t.teamSize !== 'unknown') metaBits.push('<span>' + esc(t.teamSize) + '</span>');
+    metaBits.push('<span>' + esc(t.hasGroups ? 'Groups → ' + (TBC.TYPE_NAMES[t.type] || t.type) : (TBC.TYPE_NAMES[t.type] || t.type)) + '</span>');
+    metaBits.push('<span>' + t.parts.length + (t.teamSize === '1v1' ? ' entries' : ' teams') + '</span>');
     for (const [index, url] of g.documents.entries()) {
-      const label = g.documents.length > 1 ? 'Tournament doc ' + (index + 1) + ' ↗' : 'Tournament doc ↗';
-      chips.push('<a class="chip" href="' + esc(url) + '" target="_blank" rel="noopener">' + label + '</a>');
+      const label = g.documents.length > 1 ? 'Doc ' + (index + 1) + ' ↗' : 'Doc ↗';
+      metaBits.push('<a href="' + esc(url) + '" target="_blank" rel="noopener">' + label + '</a>');
     }
-    chips.push('<a class="chip" href="' + esc(t.url) + '" target="_blank" rel="noopener">Challonge ↗</a>');
-    html += '<div class="chips">' + chips.join('') + '</div>';
+    metaBits.push('<a href="' + esc(t.url) + '" target="_blank" rel="noopener">Challonge ↗</a>');
+
+    const titleText = g.tournaments.length > 1 ? g.title : t.title;
+    let html = '<div class="crumb"><a href="' + SITE_ROOT + 'events/">Tournaments</a> / <a href="' + SITE_ROOT + 'rankings/' + t.year + '/">' + t.year + '</a></div>' +
+      '<h1>' + esc(titleText) + '</h1>' +
+      '<div class="t-meta">' + metaBits.join('<span>·</span>') + '</div>';
 
     if (g.tournaments.length > 1) {
-      html += '<div class="chips" style="margin-top:10px">' + g.tournaments.map((s) =>
-        '<a class="chip' + (s === t ? ' cur' : '') + '" href="' + tournamentHref(s) + '">' +
-        esc(bracketChipLabel(s)) + '</a>').join('') + '</div>';
+      html += '<div class="tabs t-tabs">' + g.tournaments.map((s) =>
+        '<a href="' + tournamentHref(s) + '"' + (s === t ? ' class="active"' : '') + '>' +
+        esc(eventBracketChipLabel(g, s)) + '</a>').join('') + '</div>';
     }
 
     if (t.winners.length) {
-      const names = t.winners.map((wi) => entryWithAvatars(t.parts[wi], false)).join(' <span class="mut">and</span> ');
+      const names = t.winners.map((wi) => eventEntryHtml(t.parts[wi])).join(' <span class="mut">&amp;</span> ');
+      const wp = t.winners.length === 1 ? t.parts[t.winners[0]] : null;
+      const recHtml = wp && (wp.w + wp.l > 0) ? '<span class="c-rec">' + wlHtml(wp.w, wp.l) + '</span>' : '';
+      const subParts = [];
+      if (t.winners.length === 1 && t.type !== 'RR') {
+        let fi = t.finalMatchLoser;
+        if (fi === t.winners[0]) fi = t.finalMatchWinner;
+        if (fi == null || fi < 0 || fi === t.winners[0]) fi = [...t.finalists].find((pi) => pi !== t.winners[0]);
+        if (fi != null && fi >= 0) {
+          subParts.push('<span>Finalist</span><span class="eb-cup">🥈</span>' + eventEntryHtml(t.parts[fi]));
+        }
+      }
       const src = { manual_override: 'winner set by manual override', round_robin_standings: 'decided on round-robin standings', final_match: '' }[t.winnerSource] || '';
-      html += '<div class="champ-card"><div class="cup">🏆</div><div>' +
+      if (src) subParts.push('<span class="mut">' + esc(src) + '</span>');
+
+      // Surface any finals/match videos directly on the champion banner
+      const champVidBtns = [];
+      for (const m of t.matches) {
+        const winSide = m.w === m.p1 ? 0 : m.w === m.p2 ? 1 : -1;
+        const sides = [0, 1].filter((s) => videosForSide(m, s).length)
+          .sort((a, b) => (a === winSide ? -1 : b === winSide ? 1 : a - b));
+        for (const s of sides) {
+          const pi = s === 0 ? m.p1 : m.p2;
+          const vids = videosForSide(m, s);
+          const who = pi >= 0 ? (t.parts[pi].uids.length ? t.parts[pi].uids.map((u) => playerName(u)).join(' & ') : t.parts[pi].name) : 'POV';
+          const lbl = who + ' POV' + (vids.length > 1 ? ' (' + vids.length + ' parts)' : '');
+          champVidBtns.push('<button class="video-watch" type="button" data-video-open ' +
+            'data-video-tournament="' + esc(t.slug) + '" data-video-match="' + m.key + '" data-video-side="' + s + '">' +
+            '<span aria-hidden="true">▶</span><span>' + esc(lbl) + '</span></button>');
+        }
+      }
+
+      html += '<div class="champ-card"><div class="champ-main"><div class="cup">🏆</div><div>' +
         '<div class="c-label">Champion' + (t.winners.length > 1 ? 's' : '') + '</div>' +
-        '<div class="c-names">' + names + '</div>' +
-        (src ? '<div class="c-sub">' + esc(src) + '</div>' : '') +
-        '</div></div>';
+        '<div class="c-names">' + names + recHtml + '</div>' +
+        (subParts.length ? '<div class="c-sub">' + subParts.join(' <span>·</span> ') + '</div>' : '') +
+        '</div></div>' +
+        (champVidBtns.length ? '<div class="champ-videos">' + champVidBtns.join('') + '</div>' : '') +
+        '</div>';
     }
 
     if (t.override || t.noOfficialFinal) {
@@ -1037,11 +1555,11 @@
       html += groupStageHtml(t);
       html += bracketHtml(t);
       html += '<div class="card section"><details class="entries-details"><summary>Entries &amp; results (' + t.parts.length + ')</summary>' +
-        '<div class="lazy-detail-content"></div></details></div>';
+        '<div class="lazy-detail-content">' + tournamentEntriesTableHtml(t) + '</div></details></div>';
     }
 
     html += '<div class="card section"><details class="matches-details"><summary>All matches (' + t.matches.length + ')</summary>' +
-      '<div class="lazy-detail-content"></div></details></div>';
+      '<div class="lazy-detail-content">' + tournamentMatchesTableHtml(t) + '</div></details></div>';
 
     render('events', t.title, html, (root) => wireTournamentDetails(root, t));
   }
@@ -1050,24 +1568,27 @@
 
   let showPlayerMatches = false;
   let playerMatchesForUid = null;
+  let playerHistoryFilter = 'all';
 
   function playerMatchHtml(t, m, playerPi) {
-    const entry = (pi, side) => pi >= 0
-      ? '<span class="match-entry-with-video">' + entryWithAvatars(t.parts[pi], true) +
-        videoButtonHtml(t, m, side, false) + '</span>'
+    const playerSide = m.p1 === playerPi ? 0 : 1;
+    const oppSide = playerSide === 0 ? 1 : 0;
+    const oppPi = playerSide === 0 ? m.p2 : m.p1;
+    const oppHtml = oppPi >= 0
+      ? eventEntryHtml(t.parts[oppPi])
       : '<span class="mut">' + (m.st === 0 ? '—' : 'TBD') + '</span>';
-    const score = m.st !== 0
-      ? '<span class="mut">' + esc(m.st === 1 ? 'open' : 'pending') + '</span>'
-      : junkPair(m.s1, m.s2) ? '<span class="mut">—</span>'
-      : scoreTxt(m.s1) + '–' + scoreTxt(m.s2);
+    const isForfeit = m.st === 0 && (m.s1 === -1 || m.s2 === -1);
+    const videos = videoButtonHtml(t, m, playerSide, false) + videoButtonHtml(t, m, oppSide, false);
     let result = '<span class="badge">—</span>';
-    if (m.st === 0 && m.w === playerPi) result = '<span class="badge b-win">W</span>';
-    else if (m.st === 0 && m.l === playerPi) result = '<span class="badge b-loss">L</span>';
-    return '<div class="player-match-row"><span class="match-round">' + esc(matchRoundName(t, m)) + '</span>' +
-      '<span class="match-entry' + (m.w === m.p1 ? ' won' : '') + '">' + entry(m.p1, 0) + '</span>' +
-      '<span class="match-score">' + score + '</span>' +
-      '<span class="match-entry' + (m.w === m.p2 ? ' won' : '') + '">' + entry(m.p2, 1) + '</span>' +
-      '<span class="match-result">' + result + '</span></div>';
+    if (m.st !== 0) result = '<span class="badge">' + esc(m.st === 1 ? 'Open' : 'Pending') + '</span>';
+    else if (m.w === playerPi) result = '<span class="badge b-win">W</span>';
+    else if (m.l === playerPi) result = '<span class="badge b-loss">L</span>';
+    return '<div class="pm-row">' +
+      '<span class="pm-round">' + esc(matchRoundName(t, m)) + '</span>' +
+      '<span class="pm-opp"><span class="pm-vs">vs.</span>' + oppHtml + '</span>' +
+      '<span class="pm-videos">' + videos + '</span>' +
+      '<span class="pm-result">' + (isForfeit ? '<span class="badge">FF</span>' : '') + result + '</span>' +
+      '</div>';
   }
 
   function renderPlayerTournamentMatches(container) {
@@ -1077,13 +1598,12 @@
     const matches = t.matches.filter((m) => m.p1 === playerPi || m.p2 === playerPi)
       .sort((a, b) => a.ident - b.ident);
     container.dataset.loaded = 'true';
-    replaceAvatarHtml(container, '<div class="player-matches-title">Matches in this tournament <span>' + matches.length + '</span></div>' +
-      '<div class="player-match-head"><span>Round</span><span>Entry 1</span><span>Score</span><span>Entry 2</span><span>Result</span></div>' +
-      (matches.length ? matches.map((m) => playerMatchHtml(t, m, playerPi)).join('') : '<div class="no-matches">No matches recorded.</div>'));
+    replaceAvatarHtml(container,
+      matches.length ? matches.map((m) => playerMatchHtml(t, m, playerPi)).join('') : '<div class="no-matches">No matches recorded.</div>');
   }
 
   function renderPlayerMatchesBatched(list) {
-    const containers = [...list.querySelectorAll('.player-matches:not([data-loaded])')];
+    const containers = [...list.querySelectorAll('.history-event.expanded:not([hidden]) .player-matches:not([data-loaded])')];
     containers.forEach((container) => { container.innerHTML = '<div class="lazy-loading">Loading matches…</div>'; });
     if ('IntersectionObserver' in window) {
       if (playerMatchObserver) playerMatchObserver.disconnect();
@@ -1145,7 +1665,7 @@
     const start = row[1];
     const values = row.slice(2);
     const groupsById = new Map(TBC.groups.map((group) => [group.id, group]));
-    const playedGroups = TBC.ratingGroups.get(uid) || new Set();
+    const playedGroups = TBC.agg.get(uid)?.groupsSet || new Set();
     const snapshots = values.map((value, index) => ({
       value,
       snapshot: data.snapshots[start + index],
@@ -1213,9 +1733,11 @@
       (height - bottom) + ' L' + x(0).toFixed(2) + ' ' + (height - bottom) + ' Z';
     const currentDate = snapshots[snapshots.length - 1].snapshot[1];
     const peakDate = snapshots[peakIndex].snapshot[1];
+    const routeKey = TBC.players.get(uid)?.route || String(uid);
     const summary = '<span class="rating-chart-summary">Current <strong>' + current +
       '</strong><span>·</span> Peak <strong>' + peak + '</strong> on ' +
-      esc(fmtDate(peakDate)) + '</span></div>';
+      esc(fmtDate(peakDate)) + '<span>·</span><a href="' + SITE_ROOT + 'compare/?p=' +
+      encodeURIComponent(routeKey) + '">Compare →</a></span></div>';
     const points = snapshots.map((point, index) => {
       const groupLabel = 'Group ' + point.snapshot[0] +
         (point.group ? ' · ' + point.group.title : '');
@@ -1243,8 +1765,8 @@
       '<div class="rating-tooltip" data-rating-tooltip hidden>' +
       '<strong></strong><span></span><small></small></div></div></div>';
     return heading + summary + svg +
-      '<p class="rating-chart-note">Estimated Elo after each tournament group · all team sizes. ' +
-      'Hover over the chart to inspect events; filled points indicate participation.</p>';
+      '<p class="rating-chart-note">Estimated skill rating after each tournament group · all team sizes. ' +
+      'Hover over the chart to inspect tournaments; filled points indicate participation.</p>';
   }
 
   function wirePlayerRatingChart(container) {
@@ -1317,6 +1839,7 @@
     if (playerMatchesForUid !== uid) {
       playerMatchesForUid = uid;
       showPlayerMatches = false;
+      playerHistoryFilter = 'all';
     }
     const a = TBC.aggregatesFor(playersState.v, playersState.ts).get(uid) || {
       uid, entries: [], wins: [], finals: 0, finalWins: 0, finalLosses: 0,
@@ -1327,58 +1850,171 @@
       mates: new Map(), opp: new Map(), first: null, last: null,
     };
 
-    const showDisplay = pl.display.toLowerCase() !== pl.username.toLowerCase();
+    let initialRating = null;
+    if (window.TBC_RATING_HISTORY) {
+      prepareRatingHistory(window.TBC_RATING_HISTORY);
+      const r = ratingSummaryFromHistory(window.TBC_RATING_HISTORY, uid);
+      if (r) {
+        initialRating = {
+          current: r.current,
+          currentDateLabel: fmtDate(r.currentDate),
+          peak: r.peak,
+          peakDateLabel: fmtDate(r.peakDate),
+        };
+      }
+    } else if ($view.dataset.staticRoute === 'player:' + String(uid) && $view.dataset.ratingCurrent) {
+      initialRating = {
+        current: Number($view.dataset.ratingCurrent),
+        currentDateLabel: $view.dataset.ratingCurrentDate || '',
+        peak: Number($view.dataset.ratingPeak),
+        peakDateLabel: $view.dataset.ratingPeakDate || '',
+      };
+    }
+
+    const hasDifferentRbx = Boolean(pl.robloxUsername && pl.robloxUsername.toLowerCase() !== pl.username.toLowerCase());
+    const showDisplay = pl.display.toLowerCase() !== pl.username.toLowerCase() &&
+      (!hasDifferentRbx || pl.display.toLowerCase() !== pl.robloxUsername.toLowerCase());
+    const knownLower = new Set([
+      pl.username.toLowerCase(),
+      pl.display.toLowerCase(),
+      (pl.robloxUsername || '').toLowerCase(),
+    ]);
+    const pastNames = [];
+    const seenPast = new Set(knownLower);
+    const lifetimeSorted = lifetime.entries.slice().sort((x, y) => {
+      const tx = TBC.tournaments[x.ti], ty = TBC.tournaments[y.ti];
+      return tx.date < ty.date ? 1 : tx.date > ty.date ? -1 : ty.ti - tx.ti;
+    });
+    for (const e of lifetimeSorted) {
+      const p = TBC.tournaments[e.ti].parts[e.pi];
+      const ownRaw = (p.rawMembers || []).find(([, memberUid]) => memberUid === uid)?.[0] || '';
+      const tok = ownRaw.split(/[\/|(]/)[0].trim();
+      if (!tok || /\s/.test(tok) || tok.length < 3) continue;
+      const lower = tok.toLowerCase();
+      if (seenPast.has(lower)) continue;
+      seenPast.add(lower);
+      pastNames.push(tok);
+    }
     const activeText = a.entries.length
       ? 'active ' + esc(fmtDate(a.first)) + (a.first === a.last ? '' : ' – ' + esc(fmtDate(a.last)))
       : 'no appearances in this selection';
     const profileText = typeof uid === 'number'
-      ? ' · <a href="https://www.roblox.com/users/' + uid + '/profile" target="_blank" rel="noopener">Roblox profile ↗</a>'
-      : ' · Roblox account unresolved';
+      ? '<a href="https://www.roblox.com/users/' + uid + '/profile" target="_blank" rel="noopener">Roblox ↗</a>'
+      : 'Roblox account unresolved';
+    const compareHref = SITE_ROOT + 'compare/?p=' + encodeURIComponent(pl.route);
+    const filteredScope = playersState.v === 'tbc2' || playersState.ts !== 'all';
+    const ratingTileNote = (summary) => (filteredScope ? 'Overall · ' : '') +
+      'Peak ' + summary.peak + (summary.peakDateLabel ? ' · ' + esc(summary.peakDateLabel) : '');
+
+    const subBits = [];
+    if (hasDifferentRbx) subBits.push('Roblox: <span translate="no">' + esc(pl.robloxUsername) + '</span>');
+    if (showDisplay) subBits.push('<span translate="no">' + esc(pl.display) + '</span>');
+    if (pastNames.length) {
+      const shownPast = pastNames.slice(0, 3).map((n) => '<span translate="no">' + esc(n) + '</span>').join(', ');
+      subBits.push('also played as ' + shownPast + (pastNames.length > 3 ? ' +' + (pastNames.length - 3) + ' more' : ''));
+    }
+    subBits.push(activeText, profileText, '<a href="' + compareHref + '">Compare</a>');
+
     let html = '<div class="crumb"><a href="' + SITE_ROOT + 'players/">Players</a></div>' +
       '<div class="player-head">' +
+      '<div class="player-head-main">' +
       avatarHtml(uid, 'large') +
       '<div><h1 translate="no">' + esc(pl.username) + '</h1><div class="p-sub">' +
-      (showDisplay ? 'display name: <span translate="no">' + esc(pl.display) + '</span> · ' : '') +
-      activeText +
-      profileText +
-      '</div></div></div>';
+      subBits.join(' · ') +
+      '</div></div></div>' +
+      '<div class="player-head-controls">' + scopeFilterHtml(playersState) + '</div>' +
+      '</div>';
 
-    html += '<div class="filters player-scope"><span class="scope-label">Statistics</span>' +
-      scopeFilterHtml(playersState) + '</div>';
-
-    html += '<div class="kpis">' +
+    html += '<div class="kpis" id="player-kpis">' +
       statTile('Wins', num(a.wins.length), 'tournament brackets won', a.wins.length > 0) +
       statTile('Finals record', wlHtml(a.finalWins, a.finalLosses), num(a.finals) + ' actual finals') +
       statTile('Match record', wlHtml(a.mw, a.ml), a.matches ? pct(a.winRate) + ' win rate' : '') +
-      statTile('Best streak', num(a.bestWinStreak), 'consecutive bracket wins') +
-      statTile('Events', num(a.events), num(a.entries.length) + ' bracket entries') +
+      statTile('Tournaments', num(a.events), num(a.entries.length) + ' bracket entries') +
+      (initialRating ? statTile('Estimated rating', String(initialRating.current), ratingTileNote(initialRating)) : '') +
       '</div>';
 
-    // Tournament history cards
+    // Single-column uniform-height clickable Tournament history
     const entries = a.entries.slice().sort((x, y) => {
       const tx = TBC.tournaments[x.ti], ty = TBC.tournaments[y.ti];
       return tx.date < ty.date ? 1 : tx.date > ty.date ? -1 : ty.ti - tx.ti;
     });
+    const primaryLower = pl.username.toLowerCase();
+    let winEntries = 0, finalEntries = 0, videoEntries = 0;
     let history = '';
     for (const e of entries) {
       const t = TBC.tournaments[e.ti];
+      const g = TBC.groups[t.groupIdx];
       const p = t.parts[e.pi];
-      history += '<article class="history-event"><div class="history-summary">' +
-        '<span class="history-date">' + esc(fmtDate(t.date)) + '</span>' +
-        '<span class="history-title">' + tournamentLink(t) + '<small>' + esc(bracketChipLabel(t)) + '</small>' +
-        '<span class="history-context"><span><span class="meta-label">Entry</span>' + entryWithAvatars(p, true) + '</span>' +
-        '</span></span>' +
-        '<span class="history-record">' + wlHtml(p.w, p.l) + '</span>' +
-        '<span class="history-result">' + resultBadge(t, p) + '</span></div>' +
-        '<div class="player-matches" data-ti="' + t.ti + '" data-pi="' + e.pi + '"></div></article>';
-    }
-    html += '<div class="card section history-card"><div class="history-heading"><h2>Tournament history</h2>' +
-      '<button class="btn" id="player-matches-toggle" type="button" aria-pressed="' + showPlayerMatches + '">' +
-      (showPlayerMatches ? 'Hide all matches' : 'Show all matches') + '</button></div>' +
-      '<div class="history-list' + (showPlayerMatches ? ' show-matches' : '') + '">' +
-      (history || '<p class="mut">No tournament entries in this selection.</p>') + '</div></div>';
+      const isWin = p.isWinner;
+      const isFinal = t.finalists.has(e.pi);
+      const vidBtns = t.matches
+        .filter((m) => m.p1 === e.pi || m.p2 === e.pi)
+        .map((m) => {
+          const side = m.p1 === e.pi ? 0 : 1;
+          const oppSide = side === 0 ? 1 : 0;
+          return videoButtonHtml(t, m, side, false) || videoButtonHtml(t, m, oppSide, false);
+        }).join('');
+      const hasVid = Boolean(vidBtns);
+      if (isWin) winEntries += 1;
+      if (isFinal) finalEntries += 1;
+      if (hasVid) videoEntries += 1;
 
-    // teammates + rivals
+      const inlineBits = [];
+      const ownRaw = (p.rawMembers || []).find(([, memberUid]) => memberUid === uid)?.[0] || '';
+      const aliasTok = ownRaw.split(/[\/|(]/)[0].trim();
+      if (aliasTok && aliasTok.toLowerCase() !== primaryLower) {
+        inlineBits.push('<span class="history-alias" title="Bracket entry: ' + esc(ownRaw) + '">as <span class="history-alias-name" translate="no">' + esc(aliasTok) + '</span></span>');
+      }
+      const teammates = [...new Set(p.uids.filter((other) => other !== uid))];
+      if (teammates.length) {
+        if (inlineBits.length) inlineBits.push('<span class="history-sep" aria-hidden="true">·</span>');
+        inlineBits.push('<span class="history-with"><span>with</span>' +
+          teammates.map((mateUid) => '<span class="entry-ident compact">' + avatarHtml(mateUid, 'tiny') + playerLink(mateUid) + '</span>').join(' &amp; ') +
+          '</span>');
+      }
+
+      const tags = ['all'];
+      if (isWin) tags.push('wins');
+      if (isFinal) tags.push('finals');
+      if (hasVid) tags.push('videos');
+
+      history += '<article class="history-event' + (showPlayerMatches ? ' expanded' : '') +
+        '" data-tags="' + tags.join(' ') + '">' +
+        '<div class="history-summary">' +
+        '<span class="history-date">' + esc(fmtDate(t.date)) + '</span>' +
+        '<div class="history-title-line">' + tournamentLink(t, g.title) +
+        '<span class="chip">' + esc(eventBracketChipLabel(g, t)) + '</span>' +
+        inlineBits.join('') + '</div>' +
+        '<span class="history-videos">' + vidBtns + '</span>' +
+        '<span class="history-record">' + wlHtml(p.w, p.l) + '</span>' +
+        '<span class="history-result">' + resultBadge(t, p) + '</span>' +
+        '<button class="history-chevron" type="button" aria-label="Toggle matches" aria-expanded="' + showPlayerMatches + '">▾</button>' +
+        '</div>' +
+        '<div class="player-matches" data-ti="' + t.ti + '" data-pi="' + e.pi + '"></div>' +
+        '</article>';
+    }
+
+    const filterBtns = [
+      ['all', 'All (' + entries.length + ')'],
+      ...(winEntries ? [['wins', 'Wins (' + winEntries + ')']] : []),
+      ...(finalEntries ? [['finals', 'Finals (' + finalEntries + ')']] : []),
+      ...(videoEntries ? [['videos', 'Videos (' + videoEntries + ')']] : []),
+    ];
+    if (!filterBtns.some(([k]) => k === playerHistoryFilter)) playerHistoryFilter = 'all';
+
+    html += '<div class="card section history-card"><div class="history-heading">' +
+      '<div class="history-heading-left"><h2>Tournament history</h2>' +
+      (filterBtns.length > 1 ? '<div class="history-filters">' + filterBtns.map(([key, label]) =>
+        '<button type="button" data-history-filter="' + key + '" aria-pressed="' + (playerHistoryFilter === key) + '">' + label + '</button>'
+      ).join('') + '</div>' : '') +
+      '</div>' +
+      (entries.length ? '<button class="btn btn-small" id="player-matches-toggle" type="button" aria-pressed="' + showPlayerMatches + '">' +
+        (showPlayerMatches ? 'Collapse all' : 'Expand all') + '</button>' : '') +
+      '</div>' + (history
+        ? '<div class="history-list">' + history + '</div>'
+        : '<p class="mut" style="padding:14px 18px;margin:0;border-top:1px solid var(--hairline)">No tournament entries in this selection.</p>') + '</div>';
+
+    // Teammates + Most-played opponents
     const mates = [...a.mates.entries()].map(([v, m]) => ({ v, ...m }))
       .sort((x, y) => y.n - x.n || y.wins - x.wins).slice(0, 12);
     let matesHtml = '<div class="card"><h2>Teammates</h2>';
@@ -1397,10 +2033,16 @@
     let rivalsHtml = '<div class="card"><h2>Most-played opponents</h2>';
     if (rivals.length) {
       rivalsHtml += '<div class="tbl-wrap"><table class="tbl rivals-table"><thead><tr><th>Opponent</th><th class="num">Played</th><th class="num">Record</th><th class="num">Win %</th><th></th></tr></thead><tbody>' +
-        rivals.map((r) => { const rivalKey = encodeURIComponent(String(r.v)); return '<tr><td>' + playerWithAvatar(r.v) + '</td><td class="num">' + r.n + '</td>' +
-          '<td class="num">' + wlHtml(r.w, r.l) + '</td><td class="num">' + pct(r.w / r.n) + '</td>' +
-          '<td class="num"><button class="btn btn-small" type="button" data-rival-toggle="' + rivalKey + '" aria-expanded="false">Show matches</button></td></tr>' +
-          '<tr class="rival-detail" data-rival-detail="' + rivalKey + '" hidden><td colspan="5"><div class="rival-match-content" data-opponent="' + rivalKey + '"></div></td></tr>'; }).join('') +
+        rivals.map((r) => {
+          const rivalKey = encodeURIComponent(String(r.v));
+          const rivalRoute = TBC.players.get(r.v)?.route || String(r.v);
+          const h2hUrl = SITE_ROOT + 'compare/?p=' + encodeURIComponent(pl.route) + ',' + encodeURIComponent(rivalRoute);
+          return '<tr><td>' + playerWithAvatar(r.v) + '</td><td class="num">' + r.n + '</td>' +
+            '<td class="num">' + wlHtml(r.w, r.l) + '</td><td class="num">' + pct(r.w / r.n) + '</td>' +
+            '<td class="num"><span class="rival-actions"><a class="rival-compare" href="' + h2hUrl + '" title="Compare ratings &amp; head-to-head">Compare</a>' +
+            '<button class="btn btn-small" type="button" data-rival-toggle="' + rivalKey + '" aria-expanded="false">Matches</button></span></td></tr>' +
+            '<tr class="rival-detail" data-rival-detail="' + rivalKey + '" hidden><td colspan="5"><div class="rival-match-content" data-opponent="' + rivalKey + '"></div></td></tr>';
+        }).join('') +
         '</tbody></table></div>';
     } else {
       rivalsHtml += '<p class="mut small">No completed matches on record.</p>';
@@ -1408,25 +2050,65 @@
     rivalsHtml += '</div>';
 
     html += '<div class="grid-2 section">' + matesHtml + rivalsHtml + '</div>';
+
+    // Estimated rating history at the bottom (secondary metric)
     html += '<div class="card section rating-chart-card" id="player-rating-chart">' +
       '<div class="rating-chart-head"><h2>Estimated rating</h2>' +
       '<span class="mut small">Loading rating history…</span></div></div>';
 
-    render('players', pl.username, html, (root) => {
+    render('players', pl.username + ' Tournament Record', html, (root) => {
       wireScopeFilter(root, playersState, () => viewPlayer(uid));
       const toggle = root.querySelector('#player-matches-toggle');
       const list = root.querySelector('.history-list');
+
+      function applyHistoryFilter() {
+        root.querySelectorAll('.history-event').forEach((ev) => {
+          const tags = (ev.dataset.tags || '').split(' ');
+          ev.hidden = !tags.includes(playerHistoryFilter);
+        });
+        if (showPlayerMatches && list) renderPlayerMatchesBatched(list);
+      }
+
+      root.querySelectorAll('[data-history-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          playerHistoryFilter = btn.getAttribute('data-history-filter');
+          root.querySelectorAll('[data-history-filter]').forEach((b) =>
+            b.setAttribute('aria-pressed', String(b === btn)));
+          applyHistoryFilter();
+        });
+      });
+
+      root.querySelectorAll('.history-event').forEach((ev) => {
+        const summary = ev.querySelector('.history-summary');
+        const chevron = ev.querySelector('.history-chevron');
+        const matchesEl = ev.querySelector('.player-matches');
+        summary.addEventListener('click', (event) => {
+          if (event.target.closest('a, [data-video-open]')) return;
+          const opening = !ev.classList.contains('expanded');
+          ev.classList.toggle('expanded', opening);
+          if (chevron) chevron.setAttribute('aria-expanded', String(opening));
+          if (opening && matchesEl) renderPlayerTournamentMatches(matchesEl);
+        });
+      });
+
       if (toggle && list) toggle.addEventListener('click', () => {
         showPlayerMatches = !showPlayerMatches;
-        list.classList.toggle('show-matches', showPlayerMatches);
+        root.querySelectorAll('.history-event').forEach((ev) => {
+          ev.classList.toggle('expanded', showPlayerMatches);
+          const chevron = ev.querySelector('.history-chevron');
+          if (chevron) chevron.setAttribute('aria-expanded', String(showPlayerMatches));
+        });
         toggle.setAttribute('aria-pressed', String(showPlayerMatches));
-        toggle.textContent = showPlayerMatches ? 'Hide all matches' : 'Show all matches';
+        toggle.textContent = showPlayerMatches ? 'Collapse all' : 'Expand all';
         if (showPlayerMatches) renderPlayerMatchesBatched(list);
         else if (playerMatchObserver) {
           playerMatchObserver.disconnect();
           playerMatchObserver = null;
         }
       });
+
+      applyHistoryFilter();
+
       root.querySelectorAll('[data-rival-toggle]').forEach((button) => {
         button.addEventListener('click', () => {
           const rival = button.getAttribute('data-rival-toggle');
@@ -1441,15 +2123,36 @@
           }
           detail.toggleAttribute('hidden', !opening);
           button.setAttribute('aria-expanded', String(opening));
-          button.textContent = opening ? 'Hide matches' : 'Show matches';
+          button.textContent = opening ? 'Hide' : 'Matches';
         });
       });
-      if (showPlayerMatches && list) renderPlayerMatchesBatched(list);
+
       const ratingChart = root.querySelector('#player-rating-chart');
       loadRatingHistory().then((data) => {
-        if (ratingChart.isConnected) {
-          ratingChart.innerHTML = playerRatingChartHtml(data, uid);
-          wirePlayerRatingChart(ratingChart);
+        if (!ratingChart.isConnected) return;
+        const row = ratingRows?.get(uid);
+        if (!row || row.length < 3) {
+          ratingChart.hidden = true;
+          return;
+        }
+        ratingChart.hidden = false;
+        ratingChart.innerHTML = playerRatingChartHtml(data, uid);
+        wirePlayerRatingChart(ratingChart);
+        if (!initialRating) {
+          const r = ratingSummaryFromHistory(data, uid);
+          if (r) {
+            const summaryObj = {
+              current: r.current,
+              currentDateLabel: fmtDate(r.currentDate),
+              peak: r.peak,
+              peakDateLabel: fmtDate(r.peakDate),
+            };
+            const kpis = root.querySelector('#player-kpis');
+            if (kpis) {
+              kpis.insertAdjacentHTML('beforeend',
+                statTile('Estimated rating', String(summaryObj.current), ratingTileNote(summaryObj)));
+            }
+          }
         }
       }).catch(() => {
         if (ratingChart.isConnected) {
@@ -1464,7 +2167,7 @@
 
   const playersState = {
     q: '', sort: 'wins', dir: -1, shown: 100, v: 'all', ts: 'all',
-    visible: new Set(['wins', 'finals', 'finalwins', 'finallosses', 'matchwins', 'winrate', 'activity']),
+    visible: new Set(['wins', 'finals', 'record', 'winrate', 'activity', 'last']),
     streakPeriod: 'historical', streakType: 'wins', streakContinuous: false,
     ratingSnapshot: null,
   };
@@ -1524,7 +2227,7 @@
     if (value == null || snapshotIndex == null) return '<span class="mut">–</span>';
     const snapshot = window.TBC_RATING_HISTORY?.snapshots[snapshotIndex];
     return String(value) + (snapshot
-      ? '<span class="metric-sub">' + esc(fmtDate(snapshot[1])) + '</span>'
+      ? '<div class="metric-sub">' + esc(fmtDate(snapshot[1])) + '</div>'
       : '');
   }
 
@@ -1543,70 +2246,17 @@
     return group ? group.idx : null;
   }
 
-  function compareRatioDesc(xNumerator, xDenominator, yNumerator, yDenominator) {
-    if (!xDenominator && !yDenominator) return 0;
-    if (!xDenominator) return 1;
-    if (!yDenominator) return -1;
-    return yNumerator * xDenominator - xNumerator * yDenominator;
-  }
-
-  function defaultPlayerCompare(x, y, oneVOneAggregates) {
-    let difference = y.wins.length - x.wins.length;
-    if (difference) return difference;
-
-    if (x.wins.length) {
-      difference = y.mw - x.mw;
-      if (difference) return difference;
-      difference = compareRatioDesc(
-        x.wins.length, x.entries.length, y.wins.length, y.entries.length);
-      if (difference) return difference;
-      difference = y.finals - x.finals;
-      if (difference) return difference;
-      difference = compareRatioDesc(x.finalWins, x.finals, y.finalWins, y.finals);
-      if (difference) return difference;
-      difference = y.topFour - x.topFour;
-      if (difference) return difference;
-      difference = compareRatioDesc(x.topFour, x.entries.length, y.topFour, y.entries.length);
-      if (difference) return difference;
-      const x1v1 = oneVOneAggregates.get(x.uid);
-      const y1v1 = oneVOneAggregates.get(y.uid);
-      difference = compareRatioDesc(
-        x1v1?.mw || 0, x1v1?.matches || 0, y1v1?.mw || 0, y1v1?.matches || 0);
-      if (difference) return difference;
-      difference = x.entries.length - y.entries.length;
-      if (difference) return difference;
-    } else {
-      difference = x.bestPlacement - y.bestPlacement;
-      if (difference) return difference;
-      difference = y.mw - x.mw;
-      if (difference) return difference;
-      difference = y.finals - x.finals;
-      if (difference) return difference;
-      difference = y.topFour - x.topFour;
-      if (difference) return difference;
-      difference = compareRatioDesc(x.mw, x.matches, y.mw, y.matches);
-      if (difference) return difference;
-      difference = x.entries.length - y.entries.length;
-      if (difference) return difference;
-    }
-
-    return playerName(x.uid).localeCompare(playerName(y.uid), undefined, { sensitivity: 'base' });
-  }
-
   const PLAYER_COLS = [
     { key: 'name', label: 'Player', get: (a) => playerName(a.uid).toLowerCase(), html: (a) => playerWithAvatar(a.uid), fixed: true },
-    { key: 'wins', label: 'Wins', num: true, get: (a) => a.wins.length, html: (a) => (a.wins.length ? '🏆 ' + a.wins.length : '<span class="mut">–</span>'), title: 'Default descending sort uses the full tournament ranking hierarchy' },
-    { key: 'streak', label: 'Best streak', num: true, get: streakValue, html: (a) => num(streakValue(a)), title: 'Configured with the streak settings above the table' },
-    { key: 'finals', label: 'Finals', num: true, get: (a) => a.finals, html: (a) => num(a.finals), title: 'Actual elimination finals played' },
-    { key: 'finalwins', label: 'Final W', num: true, get: (a) => a.finalWins, html: (a) => num(a.finalWins), title: 'Actual elimination finals won' },
-    { key: 'finallosses', label: 'Final L', num: true, get: (a) => a.finalLosses, html: (a) => num(a.finalLosses), title: 'Actual elimination finals lost' },
+    { key: 'wins', label: 'Wins', num: true, get: (a) => a.wins.length, html: (a) => (a.wins.length ? '<strong>🏆 ' + a.wins.length + '</strong>' : '<span class="mut">–</span>'), title: 'Default descending sort uses the full tournament ranking hierarchy' },
+    { key: 'finals', label: 'Finals', num: true, get: (a) => a.finals * 1e4 + a.finalWins, html: (a) => (a.finals ? wlHtml(a.finalWins, a.finalLosses) : '<span class="mut">–</span>'), title: 'Actual elimination final record (excludes round-robin second place)' },
     { key: 'conversion', label: 'Final win %', num: true, get: (a) => a.finals ? a.finalWins / a.finals : -1, html: (a) => a.finals ? pct(a.finalWins / a.finals) : '<span class="mut">–</span>' },
-    { key: 'matchwins', label: 'Match W', num: true, get: (a) => a.mw, html: (a) => num(a.mw) },
-    { key: 'matchlosses', label: 'Match L', num: true, get: (a) => a.ml, html: (a) => num(a.ml) },
-    { key: 'winrate', label: 'Match win %', num: true, get: (a) => a.matches >= 20 ? a.winRate + a.matches / 1e6 : -1, html: (a) => a.matches ? pct(a.winRate) : '<span class="mut">–</span>', title: 'Sorting places players with fewer than 20 matches after qualified players' },
-    { key: 'activity', label: 'Entries', num: true, get: (a) => a.entries.length + a.events / 1e4, html: (a) => num(a.entries.length) + (a.entries.length !== a.events ? '<span class="metric-sub">' + num(a.events) + ' events</span>' : ''), title: 'Bracket entries; distinct events shown when the totals differ' },
-    { key: 'rating', label: 'Estimated rating', num: true, get: (a) => ratingValue(a.uid) ?? -Infinity, html: (a) => { const value = ratingValue(a.uid); return value == null ? '<span class="mut">–</span>' : String(value); }, title: 'Estimated Elo rating after the selected tournament group' },
-    { key: 'peakrating', label: 'Peak rating', num: true, get: (a) => peakRatingValue(a.uid) ?? -Infinity, html: (a) => peakRatingHtml(a.uid), title: 'Highest estimated Elo rating through the selected tournament group; date first reached shown below' },
+    { key: 'record', label: 'Match record', num: true, get: (a) => a.mw * 1e4 - a.ml, html: (a) => wlHtml(a.mw, a.ml), title: 'Total completed match wins and losses' },
+    { key: 'winrate', label: 'Win %', num: true, get: (a) => a.matches >= 20 ? a.winRate + a.matches / 1e6 : -1, html: (a) => a.matches ? pct(a.winRate) : '<span class="mut">–</span>', title: 'Sorting places players with fewer than 20 matches after qualified players' },
+    { key: 'activity', label: 'Entries', num: true, get: (a) => a.entries.length + a.events / 1e4, html: (a) => '<span title="' + num(a.events) + ' tournaments">' + num(a.entries.length) + '</span>', title: 'Total bracket entries (hover for distinct tournaments)' },
+    { key: 'streak', label: 'Best streak', num: true, get: streakValue, html: (a) => num(streakValue(a)), title: 'Configured with the streak settings above the table' },
+    { key: 'rating', label: 'Estimated rating', num: true, get: (a) => ratingValue(a.uid) ?? -Infinity, html: (a) => { const value = ratingValue(a.uid); return value == null ? '<span class="mut">–</span>' : '<strong>' + value + '</strong>'; }, title: 'Estimated skill rating after the selected tournament group' },
+    { key: 'peakrating', label: 'Peak rating', num: true, get: (a) => peakRatingValue(a.uid) ?? -Infinity, html: (a) => { const v = peakRatingValue(a.uid); const idx = peakRatingSnapshot(a.uid); const snap = idx != null ? window.TBC_RATING_HISTORY?.snapshots[idx] : null; return v == null ? '<span class="mut">–</span>' : '<span title="' + (snap ? 'Peak reached ' + esc(fmtDate(snap[1])) : '') + '">' + v + '</span>'; }, title: 'Highest estimated skill rating through the selected tournament group' },
     { key: 'last', label: 'Last seen', num: true, get: (a) => a.last, html: (a) => '<span class="mut small nowrap">' + esc(fmtDate(a.last)) + '</span>' },
   ];
 
@@ -1618,7 +2268,8 @@
         playersState.sort = 'wins'; playersState.dir = -1;
       }
     }
-    const html = '<h1>Players</h1>' +
+    const html = '<div class="page-head"><h1>Players</h1>' +
+      '<div class="section-links"><a href="' + SITE_ROOT + 'compare/">Compare players →</a><a href="' + SITE_ROOT + 'rankings/">Rankings →</a></div></div>' +
       '<div class="filters"><input type="search" id="pl-q" placeholder="Search players…" value="' + esc(playersState.q) + '">' +
       scopeFilterHtml(playersState) +
       '<span class="count" id="pl-count"></span></div>' +
@@ -1639,10 +2290,10 @@
       '<div class="rating-config" id="rating-config"' + (ratingColumnsVisible() ? '' : ' hidden') + '>' +
       '<div class="rating-config-head"><span>Statistics snapshot</span><output id="rating-snapshot-label">Loading rating history…</output></div>' +
       '<input id="rating-snapshot" type="range" min="0" max="0" value="0" disabled aria-label="Statistics tournament group"></div>' +
-      '<p class="small mut">Finals only count actual elimination final matches; round-robin second place is excluded. Match win % sorting requires 20 completed matches.</p>' +
-      '<div class="card"><div class="tbl-wrap" id="pl-table"></div>' +
+      '<div class="card players-table-card"><div class="tbl-wrap" id="pl-table"></div>' +
       '<div class="player-list-actions"><button class="btn" id="pl-more">Show more</button>' +
-      '<button class="btn" id="pl-all">Show all</button></div></div>';
+      '<button class="btn" id="pl-all">Show all</button></div>' +
+      '<p class="players-footnote">Finals only count actual elimination final matches; round-robin second place is excluded. Win % sorting requires 20 completed matches.</p></div>';
 
     render('players', 'Players', html, (root) => {
       const $t = root.querySelector('#pl-table');
@@ -1696,7 +2347,7 @@
         const col = PLAYER_COLS.find((c) => c.key === playersState.sort) || PLAYER_COLS[1];
         rows = rows.slice().sort((x, y) => {
           if (playersState.sort === 'wins' && playersState.dir < 0) {
-            return defaultPlayerCompare(x, y, oneVOneAggregates);
+            return TBC.comparePlayersDefault(x, y, oneVOneAggregates);
           }
           const vx = col.get(x), vy = col.get(y);
           const c = vx < vy ? -1 : vx > vy ? 1 : 0;
@@ -1851,7 +2502,7 @@
       if (!points.length) return '';
       const path = points.map((point, index) => (index ? 'L' : 'M') +
         x(point.time).toFixed(2) + ' ' + y(point.value).toFixed(2)).join(' ');
-      const playedGroups = TBC.ratingGroups.get(uid) || new Set();
+      const playedGroups = TBC.agg.get(uid)?.groupsSet || new Set();
       const circles = points.map((point) => {
         const group = groups.get(point.snapshot[0]);
         const played = group ? playedGroups.has(group.idx) : false;
@@ -1873,27 +2524,105 @@
       '<rect class="rating-hit-area" data-rating-hit x="' + left + '" y="' + top + '" width="' + plotWidth +
       '" height="' + plotHeight + '"></rect></svg><div class="rating-tooltip" data-rating-tooltip hidden>' +
       '<strong></strong><span></span><small></small></div></div></div>' +
-      '<p class="rating-chart-note">Estimated Elo after each tournament group · all team sizes. Hover over a line to inspect a player’s rating and event; filled points indicate participation.</p>';
+      '<p class="rating-chart-note">Estimated skill rating after each tournament group · all team sizes. Hover over a line to inspect a player’s rating and event; filled points indicate participation.</p>';
+  }
+
+  function syncCompareUrl() {
+    const routes = comparePlayers
+      .map((uid) => TBC.players.get(uid)?.route || String(uid))
+      .filter(Boolean);
+    const nextUrl = SITE_ROOT + 'compare/' + (routes.length ? '?p=' + routes.map(encodeURIComponent).join(',') : '');
+    if (location.pathname + location.search !== nextUrl) {
+      history.replaceState({}, '', nextUrl);
+    }
+  }
+
+  function loadCompareFromUrl() {
+    const param = new URLSearchParams(location.search).get('p');
+    if (!param) return;
+    const parsed = [];
+    for (const raw of param.split(',')) {
+      const uid = playerIdFromRoute(raw.trim());
+      if (uid != null && TBC.players.has(uid) && !parsed.includes(uid)) parsed.push(uid);
+    }
+    if (parsed.length) {
+      comparePlayers.length = 0;
+      comparePlayers.push(...parsed);
+    }
+  }
+
+  function headToHeadCardHtml(uidA, uidB) {
+    const aggA = TBC.agg.get(uidA);
+    if (!aggA) return '';
+    const opp = aggA.opp.get(uidB);
+    const mate = aggA.mates.get(uidB);
+    const matches = matchesAgainstPlayer(aggA.entries, uidB);
+    if (!opp && !mate) {
+      return '<div class="card section"><h2>Head-to-head</h2><p class="mut small">' +
+        esc(playerName(uidA)) + ' and ' + esc(playerName(uidB)) + ' have never played against or teamed with each other in recorded brackets.</p></div>';
+    }
+    const summaryBits = [];
+    if (opp) {
+      summaryBits.push('<span class="h2h-score">' + playerWithAvatar(uidA) + ' ' + wlHtml(opp.w, opp.l) + ' ' + playerWithAvatar(uidB) + '</span>');
+    }
+    if (mate) {
+      summaryBits.push('<span class="mut small">As teammates: ' + mate.n + (mate.n === 1 ? ' entry' : ' entries') +
+        (mate.wins ? ' · 🏆 ' + mate.wins : '') + ' · ' + wlHtml(mate.w, mate.l) + '</span>');
+    }
+    return '<div class="card section"><h2>Head-to-head</h2>' +
+      '<div class="h2h-summary">' + summaryBits.join('') + '</div>' +
+      (matches.length ? rivalMatchesHtml(aggA.entries, uidB) : '') +
+      '</div>';
+  }
+
+  function compareStatsCardHtml(data) {
+    if (comparePlayers.length < 2) return '';
+    const rows = comparePlayers.map((uid, index) => {
+      const a = TBC.agg.get(uid);
+      const r = data ? ratingSummaryFromHistory(data, uid) : null;
+      const span = a?.entries.length
+        ? fmtDate(a.first).slice(-4) + (a.first.slice(0, 4) === a.last.slice(0, 4) ? '' : '–' + a.last.slice(0, 4))
+        : '–';
+      return '<tr><td><span class="compare-name-cell"><span class="compare-color" style="background:' +
+        compareColor(index) + '"></span>' + playerWithAvatar(uid) + '</span></td>' +
+        '<td class="num"><strong>' + (a?.wins.length ? '🏆 ' + a.wins.length : '–') + '</strong></td>' +
+        '<td class="num">' + (a?.finals ? wlHtml(a.finalWins, a.finalLosses) : '<span class="mut">–</span>') + '</td>' +
+        '<td class="num">' + (a ? wlHtml(a.mw, a.ml) : '–') + '</td>' +
+        '<td class="num">' + (a?.matches ? pct(a.winRate) : '<span class="mut">–</span>') + '</td>' +
+        '<td class="num">' + (a ? num(a.entries.length) : '–') + '</td>' +
+        '<td class="num"><strong>' + (r ? r.current : '–') + '</strong></td>' +
+        '<td class="num">' + (r ? r.peak : '–') + '</td>' +
+        '<td class="mut small nowrap">' + esc(span) + '</td></tr>';
+    }).join('');
+    return '<div class="card section"><div class="card-head"><h2>Overview</h2><span class="mut small">All-time career stats</span></div>' +
+      '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Player</th><th class="num">Wins</th><th class="num">Finals</th>' +
+      '<th class="num">Match record</th><th class="num">Win %</th><th class="num">Entries</th><th class="num">Rating</th>' +
+      '<th class="num">Peak</th><th>Active</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
   }
 
   function viewCompare() {
+    loadCompareFromUrl();
     render('compare', 'Compare players', '<h1>Compare players</h1>' +
-      '<p class="lede">Overlay players’ estimated rating histories.</p>' +
-      '<div class="card compare-controls">' + simulatorPickerHtml('compare-player', 'Add player') +
+      '<div class="card compare-controls">' + playerPickerHtml('compare-player', 'Add player') +
       '<div id="compare-list" class="compare-list"></div></div>' +
-      '<div class="card rating-chart-card compare-chart" id="compare-chart"><p class="mut">Loading rating history…</p></div>',
+      '<div id="compare-stats"></div>' +
+      '<div class="card section rating-chart-card compare-chart" id="compare-chart"><p class="mut">Loading rating history…</p></div>' +
+      '<div id="compare-h2h"></div>',
     (root) => {
       const list = root.querySelector('#compare-list');
+      const stats = root.querySelector('#compare-stats');
       const chart = root.querySelector('#compare-chart');
+      const h2h = root.querySelector('#compare-h2h');
       let data = null;
       function draw() {
+        syncCompareUrl();
         replaceAvatarHtml(list, comparePlayers.map((uid, index) => {
           const row = ratingRows?.get(uid);
           const current = row ? row[row.length - 1] : null;
           return '<div class="compare-player"><span class="compare-color" style="background:' +
             compareColor(index) + '"></span>' + playerWithAvatar(uid) +
-            '<span class="compare-rating">' + (current == null ? (data ? 'No rating history' : '') : 'Current ' + current) +
-            '</span><button type="button" class="simulator-entry-remove" data-compare-remove="' + index +
+            '<span class="compare-rating">' + (current == null ? (data ? 'No rating history' : '') : 'Rating ' + current) +
+            '</span><button type="button" class="compare-remove" data-compare-remove="' + index +
             '" aria-label="Remove ' + esc(playerName(uid)) + '">Remove</button></div>';
         }).join(''));
         list.querySelectorAll('[data-compare-remove]').forEach((button) => {
@@ -1902,12 +2631,16 @@
             draw();
           });
         });
+        replaceAvatarHtml(stats, compareStatsCardHtml(data));
         if (data) {
           chart.innerHTML = comparisonChartHtml(data);
           wirePlayerRatingChart(chart);
         }
+        replaceAvatarHtml(h2h, comparePlayers.length === 2
+          ? headToHeadCardHtml(comparePlayers[0], comparePlayers[1])
+          : '');
       }
-      const picker = wireSimulatorPicker(root, 'compare-player', () => new Set(comparePlayers), (uid) => {
+      const picker = wirePlayerPicker(root, 'compare-player', () => new Set(comparePlayers), (uid) => {
         comparePlayers.push(uid);
         picker.clear();
         draw();
@@ -1923,44 +2656,59 @@
     });
   }
 
-  /* ---------- bracket simulator ---------- */
+  /* ---------- player autocomplete ---------- */
 
-  const simulatorState = {
-    mode: '1v1',
-    bracket: 'main',
-    trials: 10000,
-    entries: { '1v1': [], '2v2': [] },
-    drawMode: { '1v1': 'random', '2v2': 'random' },
-    originalBrackets: { '1v1': null, '2v2': null },
-    useOriginalBracket: { '1v1': false, '2v2': false },
-    skillSnapshot: null,
-  };
-  let simulatorModels = null;
-  let currentSimulatorModels = null;
+  function playerSearchNames(p) {
+    return [...new Set(
+      [p.username, p.robloxUsername, p.display, ...(entryNamesByPlayer.get(p.id) || [])]
+        .filter(Boolean)
+        .map((s) => s.toLowerCase())
+    )];
+  }
 
-  function simulatorPlayerMatches(query, excluded) {
+  function playerMatchScore(names, q) {
+    let best = 99;
+    for (const name of names) {
+      if (name === q) return 0;
+      if (name.startsWith(q)) { best = Math.min(best, 1); continue; }
+      const parts = name.split(/[\s/_-]+/);
+      if (parts.some((tok) => tok === q)) { best = Math.min(best, 1); continue; }
+      if (parts.some((tok) => tok.startsWith(q))) { best = Math.min(best, 2); continue; }
+      if (name.includes(q)) best = Math.min(best, 3);
+    }
+    return best === 99 ? -1 : best;
+  }
+
+  function playerProminenceCompare(a, b) {
+    const aggA = TBC.agg.get(a.id);
+    const aggB = TBC.agg.get(b.id);
+    return (aggB?.wins.length || 0) - (aggA?.wins.length || 0) ||
+      (aggB?.entries.length || 0) - (aggA?.entries.length || 0) ||
+      (aggB?.mw || 0) - (aggA?.mw || 0) ||
+      a.username.length - b.username.length ||
+      a.username.localeCompare(b.username, undefined, { sensitivity: 'base' });
+  }
+
+  function playerPickerMatches(query, excluded) {
     const value = query.trim().toLowerCase();
     if (value.length < 2) return [];
-    const score = (text) => text.startsWith(value) ? 0 : text.includes(' ' + value) ? 1 : text.includes(value) ? 2 : -1;
-    return [...TBC.players.values()].map((player) => ({
-      player,
-      score: score(playerSearchText(player.id)),
+    return searchIdx.players.map((entry) => ({
+      player: entry.p,
+      score: playerMatchScore(entry.names, value),
     })).filter((item) => item.score >= 0 && !excluded.has(item.player.id))
-      .sort((left, right) => left.score - right.score ||
-        left.player.username.length - right.player.username.length ||
-        left.player.username.localeCompare(right.player.username))
+      .sort((left, right) => left.score - right.score || playerProminenceCompare(left.player, right.player))
       .slice(0, 8)
       .map((item) => item.player);
   }
 
-  function simulatorPickerHtml(id, label) {
-    return '<label class="simulator-picker"><span class="simulator-label">' + esc(label) + '</span>' +
+  function playerPickerHtml(id, label) {
+    return '<label class="player-picker"><span class="player-picker-label">' + esc(label) + '</span>' +
       '<input id="' + id + '" type="search" placeholder="Search players…" autocomplete="off" spellcheck="false" ' +
       'role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="' + id + '-results">' +
-      '<div class="simulator-picker-results" id="' + id + '-results" role="listbox"></div></label>';
+      '<div class="player-picker-results" id="' + id + '-results" role="listbox"></div></label>';
   }
 
-  function wireSimulatorPicker(root, id, excludedPlayers, onSelect, onEdit) {
+  function wirePlayerPicker(root, id, excludedPlayers, onSelect) {
     const input = root.querySelector('#' + id);
     const results = root.querySelector('#' + id + '-results');
     let matches = [];
@@ -1982,7 +2730,7 @@
     }
 
     function draw() {
-      matches = simulatorPlayerMatches(input.value, excludedPlayers());
+      matches = playerPickerMatches(input.value, excludedPlayers());
       selectedIndex = -1;
       if (input.value.trim().length < 2) {
         close();
@@ -2005,10 +2753,7 @@
       input.setAttribute('aria-expanded', 'true');
     }
 
-    input.addEventListener('input', () => {
-      if (onEdit) onEdit();
-      draw();
-    });
+    input.addEventListener('input', draw);
     input.addEventListener('focus', draw);
     input.addEventListener('blur', () => setTimeout(close));
     input.addEventListener('keydown', (event) => {
@@ -2040,1252 +2785,95 @@
     };
   }
 
-  function simulatorTournamentMatches(query) {
-    const value = query.trim().toLowerCase();
-    if (value.length < 2) return [];
-    const score = (text) => text.startsWith(value) ? 0 : text.includes(' ' + value) ? 1 : text.includes(value) ? 2 : -1;
-    return TBC.tournaments.map((tournament) => ({
-      tournament,
-      score: score((tournament.title + ' ' + tournament.slug).toLowerCase()),
-    })).filter((item) => item.score >= 0 && item.tournament.teamSize === simulatorState.mode &&
-      item.tournament.parts.some((part) => part.members.length === Number(simulatorState.mode[0])))
-      .sort((left, right) => left.score - right.score ||
-        right.tournament.date.localeCompare(left.tournament.date) ||
-        left.tournament.title.localeCompare(right.tournament.title))
-      .slice(0, 8)
-      .map((item) => item.tournament);
-  }
-
-  function simulatorTournamentPickerHtml() {
-    return '<label class="simulator-picker simulator-import-picker"><span class="simulator-label">Import previous session</span>' +
-      '<input id="simulator-import-search" type="search" placeholder="Search past tournaments…" autocomplete="off" ' +
-      'spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" ' +
-      'aria-controls="simulator-import-results"><div class="simulator-picker-results" id="simulator-import-results" ' +
-      'role="listbox"></div></label>';
-  }
-
-  function wireSimulatorTournamentPicker(root, onSelect) {
-    const input = root.querySelector('#simulator-import-search');
-    const results = root.querySelector('#simulator-import-results');
-    let matches = [];
-    let selectedIndex = -1;
-
-    function close() {
-      results.classList.remove('open');
-      input.setAttribute('aria-expanded', 'false');
-      input.removeAttribute('aria-activedescendant');
-      selectedIndex = -1;
-    }
-
-    function choose(index) {
-      const tournament = matches[index];
-      if (!tournament) return;
-      input.value = tournament.title;
-      close();
-      onSelect(tournament);
-    }
-
-    function draw() {
-      matches = simulatorTournamentMatches(input.value);
-      selectedIndex = -1;
-      if (input.value.trim().length < 2) {
-        close();
-        return;
-      }
-      results.innerHTML = matches.map((tournament, index) =>
-        '<button type="button" class="simulator-tournament-option" data-tournament-index="' + index + '" role="option" ' +
-        'id="simulator-import-option-' + index + '" aria-selected="false"><span><strong>' + esc(tournament.title) +
-        '</strong><span class="sr-sub">' + esc(fmtDate(tournament.date)) + ' · ' +
-        esc(bracketChipLabel(tournament)) + ' · ' + tournament.parts.length + ' entries</span></span></button>'
-      ).join('') || '<div class="sr-empty">No matching ' + simulatorState.mode + ' brackets.</div>';
-      results.classList.add('open');
-      input.setAttribute('aria-expanded', 'true');
-    }
-
-    input.addEventListener('input', () => { onSelect(null); draw(); });
-    input.addEventListener('focus', draw);
-    input.addEventListener('blur', () => setTimeout(close));
-    input.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') { close(); input.blur(); return; }
-      if (!matches.length) return;
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        event.preventDefault();
-        selectedIndex = event.key === 'ArrowDown'
-          ? (selectedIndex + 1) % matches.length
-          : (selectedIndex - 1 + matches.length) % matches.length;
-        results.querySelectorAll('[role="option"]').forEach((option, index) => {
-          const selected = index === selectedIndex;
-          option.classList.toggle('sel', selected);
-          option.setAttribute('aria-selected', String(selected));
-        });
-        input.setAttribute('aria-activedescendant', 'simulator-import-option-' + selectedIndex);
-      } else if (event.key === 'Enter') {
-        event.preventDefault();
-        choose(selectedIndex >= 0 ? selectedIndex : 0);
-      }
-    });
-    results.addEventListener('mousedown', (event) => event.preventDefault());
-    results.addEventListener('click', (event) => {
-      const button = event.target.closest('[data-tournament-index]');
-      if (button) choose(Number(button.dataset.tournamentIndex));
-    });
-  }
-
-  function simulatorEntryName(entry) {
-    return entry.members.map(playerName).join(' + ');
-  }
-
-  function simulatorEntryId(members) {
-    return members.map(String).join('|');
-  }
-
-  function simulatorEntryHtml(entry, compact) {
-    return '<span class="entry-ident' + (compact ? ' compact' : '') + '">' +
-      '<span class="avatar-stack">' + entry.members.map((uid) => avatarHtml(uid, compact ? 'tiny' : 'small')).join('') + '</span>' +
-      '<span class="entry-text" translate="no">' + entry.members.map(playerLink).join(' <span class="mut">+</span> ') + '</span></span>';
-  }
-
-  function simulatorEntries() {
-    return simulatorState.entries[simulatorState.mode].map((members, index) => ({
-      id: simulatorEntryId(members), members, pi: index,
-    }));
-  }
-
-  function clearSimulatorOriginalBracket() {
-    simulatorState.originalBrackets[simulatorState.mode] = null;
-    simulatorState.useOriginalBracket[simulatorState.mode] = false;
-  }
-
-  function simulatorImportData(tournament) {
-    const expectedSize = Number(simulatorState.mode[0]);
-    const entries = [];
-    const entryIdsByParticipant = new Map();
-    const usedPlayers = new Set();
-    let complete = tournament.parts.length >= 2 && tournament.parts.length <= 64;
-    for (const part of tournament.parts) {
-      const members = part.members.filter((uid) => TBC.players.has(uid));
-      if (members.length !== expectedSize || members.some((uid) => usedPlayers.has(uid))) {
-        complete = false;
-        continue;
-      }
-      const copy = members.slice();
-      entries.push(copy);
-      entryIdsByParticipant.set(part.pi, simulatorEntryId(copy));
-      copy.forEach((uid) => usedPlayers.add(uid));
-    }
-    return { entries, entryIdsByParticipant, complete: complete && entries.length === tournament.parts.length };
-  }
-
-  function originalBracketDefinition(tournament, entryIdsByParticipant) {
-    if (tournament.type !== 'SE') return null;
-    const sourceMatches = tournament.matches.filter((match) => !match.isGroup && match.round > 0);
-    if (sourceMatches.length !== entryIdsByParticipant.size - 1) return null;
-    const sourceByIdentifier = new Map();
-    for (const match of sourceMatches) {
-      if (sourceByIdentifier.has(match.ident)) return null;
-      sourceByIdentifier.set(match.ident, match);
-    }
-    const referenced = new Set();
-    const side = (match, prerequisite, participant) => {
-      if (prerequisite != null) {
-        if (!sourceByIdentifier.has(prerequisite)) return null;
-        referenced.add(prerequisite);
-        return { type: 'match', id: prerequisite };
-      }
-      const entryId = entryIdsByParticipant.get(participant);
-      return entryId == null ? null : { type: 'entry', id: entryId };
-    };
-    const matches = [];
-    for (const match of sourceMatches) {
-      const first = side(match, match.pr1, match.p1);
-      const second = side(match, match.pr2, match.p2);
-      if (!first || !second) return null;
-      matches.push({ identifier: match.ident, round: match.round, first, second });
-    }
-    const roots = matches.filter((match) => !referenced.has(match.identifier));
-    if (roots.length !== 1) return null;
-
-    const definitionById = new Map(matches.map((match) => [match.identifier, match]));
-    const visited = new Set();
-    const visiting = new Set();
-    const leaves = [];
-    const visitSide = (child) => child.type === 'entry' ? leaves.push(child.id) : visit(child.id);
-    const visit = (identifier) => {
-      if (visiting.has(identifier)) throw new Error('Bracket cycle');
-      if (visited.has(identifier)) return;
-      const match = definitionById.get(identifier);
-      if (!match) throw new Error('Missing bracket match');
-      visiting.add(identifier);
-      visitSide(match.first);
-      visitSide(match.second);
-      visiting.delete(identifier);
-      visited.add(identifier);
-    };
-    try {
-      visit(roots[0].identifier);
-    } catch (_error) {
-      return null;
-    }
-    const expectedLeaves = [...entryIdsByParticipant.values()].sort();
-    if (visited.size !== matches.length || leaves.sort().join('\n') !== expectedLeaves.join('\n')) return null;
-    return {
-      title: tournament.title,
-      slug: tournament.slug,
-      matches,
-      rootIdentifier: roots[0].identifier,
-      maxRound: Math.max(...matches.map((match) => match.round)),
-    };
-  }
-
-  function simulatorModel() {
-    return simulatorModels?.[simulatorState.mode === '2v2' ? '2v2' : simulatorState.bracket];
-  }
-
-  function simulatorSkill(model, uid) {
-    return model.skills.get(uid) || { mean: 0, variance: 1, matches: 0 };
-  }
-
-  function simulatorPairSkill(model, members) {
-    if (!model.pairs || members.length !== 2) return null;
-    return model.pairs.get(members.slice().sort((a, b) => String(a).localeCompare(String(b))).join('|')) || null;
-  }
-
-  function simulatorFeatureScore(entry, model) {
-    if (model.historical) return 0;
-    const weights = model.featureWeights;
-    if (!weights) return 0;
-    const featureRows = entry.members.map((uid) =>
-      model.playerFeatures.get(uid) || { attendanceFast: 0, slow1v1: 0, slow2v2: 0, opponentForm: 0 });
-    const average = (key) => featureRows.reduce((sum, row) => sum + row[key], 0) / featureRows.length;
-    let score = weights.attendanceFast * average('attendanceFast') +
-      weights.attendanceSlow * average(entry.members.length === 2 ? 'slow2v2' : 'slow1v1') +
-      weights.opponentForm * average('opponentForm');
-    if (weights.roster && entry.members.length === 2) {
-      const key = entry.members.slice().sort((a, b) => String(a).localeCompare(String(b))).join('|');
-      score += weights.roster * (model.rosterFeatures.get(key) || 0);
-    }
-    return score;
-  }
-
-  function logistic(value) {
-    if (value >= 0) return 1 / (1 + Math.exp(-value));
-    const exponent = Math.exp(value);
-    return exponent / (1 + exponent);
-  }
-
-  function logit(value) {
-    const bounded = Math.max(1e-12, Math.min(1 - 1e-12, value));
-    return Math.log(bounded / (1 - bounded));
-  }
-
-  function clamp(value, minimum, maximum) {
-    return Math.max(minimum, Math.min(maximum, value));
-  }
-
-  function average(values) {
-    return values.reduce((sum, value) => sum + value, 0) / values.length;
-  }
-
-  function rosterKey(entry) {
-    return entry.members.slice().sort((a, b) => String(a).localeCompare(String(b))).join('|');
-  }
-
-  function gaussianEntryStats(entry, skills) {
-    const values = entry.members.map((uid) => skills.get(uid) || { mean: 0, variance: 1 });
-    return {
-      mean: values.reduce((sum, value) => sum + value.mean, 0),
-      variance: values.reduce((sum, value) => sum + value.variance, 0),
-      means: values.map((value) => value.mean),
-    };
-  }
-
-  function simulatorBranchProbability(first, second, model) {
-    let difference = 0;
-    let variance = model.beta * model.beta * (first.members.length + second.members.length);
-    for (const entry of [first, second]) {
-      const sign = entry === first ? 1 : -1;
-      for (const uid of entry.members) {
-        const skill = simulatorSkill(model, uid);
-        difference += sign * skill.mean;
-        variance += skill.variance;
-      }
-      const pair = simulatorPairSkill(model, entry.members);
-      if (pair) {
-        difference += sign * pair.mean;
-        variance += pair.variance;
-      } else if (model.pairPriorVariance && entry.members.length === 2) {
-        variance += model.pairPriorVariance;
-      }
-    }
-    let probability = logistic(difference / Math.sqrt(variance) / model.scale);
-    probability = Math.max(model.cap, Math.min(1 - model.cap, probability));
-    const adjustment = simulatorFeatureScore(first, model) - simulatorFeatureScore(second, model);
-    if (adjustment) {
-      probability = logistic(logit(probability) + adjustment);
-      probability = Math.max(model.cap, Math.min(1 - model.cap, probability));
-    }
-    if (model.tail) {
-      const value = logit(probability);
-      const magnitude = Math.abs(value);
-      const adjusted = model.tail.temperature * Math.sign(value) *
-        (Math.min(magnitude, model.tail.threshold) +
-          model.tail.tailTemperature * Math.max(magnitude - model.tail.threshold, 0));
-      probability = logistic(adjusted);
-    }
-    return probability;
-  }
-
-  function alternativeProbability(first, second, alternative) {
-    let margin = 0;
-    if (alternative.family === 'gaussian') {
-      const firstStats = gaussianEntryStats(first, alternative.skills);
-      const secondStats = gaussianEntryStats(second, alternative.skills);
-      const variance = firstStats.variance + secondStats.variance +
-        alternative.beta * alternative.beta * (first.members.length + second.members.length);
-      margin = (firstStats.mean - secondStats.mean) / Math.sqrt(variance);
-    } else if (alternative.family === 'adaptive_elo') {
-      const rating = (entry) => average(entry.members.map((uid) => alternative.skills.get(uid) || 0));
-      margin = rating(first) - rating(second);
-    } else if (alternative.family === 'glicko') {
-      const values = (entry) => entry.members.map((uid) =>
-        alternative.skills.get(uid) || { rating: 1500, deviation: 150 });
-      const firstValues = values(first);
-      const secondValues = values(second);
-      const firstRating = average(firstValues.map((value) => value.rating));
-      const secondRating = average(secondValues.map((value) => value.rating));
-      const uncertainty = firstValues.reduce((sum, value) =>
-        sum + value.deviation * value.deviation / (first.members.length * first.members.length), 0) +
-        secondValues.reduce((sum, value) =>
-          sum + value.deviation * value.deviation / (second.members.length * second.members.length), 0);
-      const q = Math.log(10) / 400;
-      const attenuation = Math.sqrt(1 + 3 * q * q * uncertainty / (Math.PI * Math.PI));
-      margin = q * (firstRating - secondRating) / attenuation;
-    }
-    return clamp(logistic(margin / alternative.scale), alternative.cap, 1 - alternative.cap);
-  }
-
-  function softTeam(values, q) {
-    const center = average(values);
-    const offsets = values.map((value) => q * (value - center));
-    const maximum = Math.max(...offsets);
-    return center + (maximum + Math.log(average(offsets.map((value) => Math.exp(value - maximum))))) / q;
-  }
-
-  function residualValue(entry, state) {
-    const values = entry.members.map((uid) => {
-      const value = state.players.get(uid) || { rating: 0, games: 0 };
-      return value.rating * value.games / (value.games + state.prior);
-    });
-    return average(values);
-  }
-
-  function rosterResidualValue(entry, state) {
-    const value = state.values.get(rosterKey(entry)) || { rating: 0, games: 0 };
-    return value.rating * value.games / (value.games + state.prior);
-  }
-
-  function twoVTwoProbability(first, second, base, production) {
-    const config = production.twoVTwo;
-    const overallFirst = gaussianEntryStats(first, config.overall);
-    const overallSecond = gaussianEntryStats(second, config.overall);
-    const denominator = Math.sqrt(
-      overallFirst.variance + overallSecond.variance + first.members.length + second.members.length
-    );
-    const additive = (overallFirst.mean - overallSecond.mean) / denominator;
-    const formatFirst = gaussianEntryStats(first, config.format);
-    const formatSecond = gaussianEntryStats(second, config.format);
-    const formatDenominator = Math.sqrt(
-      formatFirst.variance + formatSecond.variance + first.members.length + second.members.length
-    );
-    const soloFirst = gaussianEntryStats(first, config.solo);
-    const soloSecond = gaussianEntryStats(second, config.solo);
-    const soloDenominator = Math.sqrt(
-      soloFirst.variance + soloSecond.variance + first.members.length + second.members.length
-    );
-    const signals = {
-      format_star_vote: Math.sign(Math.max(...formatFirst.means) - Math.max(...formatSecond.means)),
-      gaussian_star_vote: Math.sign(Math.max(...overallFirst.means) - Math.max(...overallSecond.means)),
-      softmax_q05: 2 * (
-        softTeam(overallFirst.means, 0.5) - softTeam(overallSecond.means, 0.5)
-      ) / denominator - additive,
-      solo_gaussian_delta: (soloFirst.mean - soloSecond.mean) / soloDenominator - additive,
-      [config.pairResidual.name]: rosterResidualValue(first, config.pairResidual) -
-        rosterResidualValue(second, config.pairResidual),
-      [config.playerResidual.name]: residualValue(first, config.playerResidual) -
-        residualValue(second, config.playerResidual),
-    };
-    const adjustment = config.aggregation.coefficients.reduce(
-      (sum, [name, coefficient]) => sum + coefficient * signals[name], 0);
-    return clamp(
-      logistic(config.aggregation.base_scale * logit(base) + adjustment),
-      config.aggregation.cap_floor,
-      1 - config.aggregation.cap_floor
-    );
-  }
-
-  function reliabilityForPlayer(state, uid, teamSize) {
-    const values = state.players.get(uid) || state.defaults;
-    return values[teamSize === '2v2' ? 1 : 0];
-  }
-
-  function playerResidualMultiplier(first, second, production) {
-    const state = production.playerResidualVolatility;
-    const signal = average([...first.members, ...second.members].map((uid) =>
-      reliabilityForPlayer(state, uid, first.members.length === 2 ? '2v2' : '1v1')));
-    const parameters = state.parameters;
-    const standardized = clamp(
-      (signal - parameters.center) / parameters.scale,
-      -parameters.standardized_cap,
-      parameters.standardized_cap
-    );
-    return clamp(Math.exp(parameters.strength * standardized),
-      parameters.multiplier_floor, parameters.multiplier_ceiling);
-  }
-
-  function quantile(values, q) {
-    const sorted = values.slice().sort((a, b) => a - b);
-    const position = (sorted.length - 1) * q;
-    const lower = Math.floor(position);
-    const fraction = position - lower;
-    return sorted[lower] + fraction * ((sorted[lower + 1] ?? sorted[lower]) - sorted[lower]);
-  }
-
-  function eventFieldMultiplier(entries, model) {
-    const production = model.production;
-    const route = production.eventFieldVolatility.parameters.routes.find((item) =>
-      item.route === (model.name === 'huntsman' ? 'tbc2_huntsman_1v1' :
-        model.name === '2v2' ? 'tbc2_2v2' : 'tbc2_main_1v1'));
-    if (!route) return 1;
-    const teamSize = model.name === '2v2' ? '2v2' : '1v1';
-    const playerIds = [...new Set(entries.flatMap((entry) => entry.members))];
-    const values = playerIds.map((uid) =>
-      reliabilityForPlayer(production.eventFieldVolatility, uid, teamSize));
-    let signal;
-    if (route.statistic === 'range') signal = Math.max(...values) - Math.min(...values);
-    else if (route.statistic === 'interquartile_range') signal = quantile(values, 0.75) - quantile(values, 0.25);
-    else if (route.statistic === 'standard_deviation') {
-      const center = average(values);
-      signal = Math.sqrt(average(values.map((value) => (value - center) ** 2)));
-    } else signal = average(values);
-    const standardized = clamp((signal - route.center) / route.scale,
-      -route.standardized_cap, route.standardized_cap);
-    return clamp(Math.exp(route.strength * standardized),
-      route.multiplier_floor, route.multiplier_ceiling);
-  }
-
-  function simulatorMatchup(first, second, model, context) {
-    const key = first.id + '>' + second.id;
-    let matchup = context.matchups.get(key);
-    if (matchup) return matchup;
-    const production = model.production;
-    const branchProbability = simulatorBranchProbability(first, second, model);
-    const preEventProbability = model.name === '2v2' && !model.historical
-      ? twoVTwoProbability(first, second, branchProbability, production)
-      : branchProbability;
-    if (model.historical) {
-      matchup = { branchLogit: logit(branchProbability), preEventProbability };
-      context.matchups.set(key, matchup);
-      return matchup;
-    }
-    const alternatives = production.alternatives.map((alternative) =>
-      alternativeProbability(first, second, alternative));
-    const uncertainty = production.uncertaintySkills;
-    const averageUncertainty = average([...first.members, ...second.members].map((uid) =>
-      Math.sqrt((uncertainty.get(uid) || { variance: 1 }).variance)));
-    const minimumEventCount = Math.min(...[...first.members, ...second.members].map((uid) =>
-      production.eventCounts.get(uid) || 0));
-    matchup = {
-      branchLogit: logit(branchProbability),
-      preEventProbability,
-      alternatives,
-      alternativeLogits: alternatives.map(logit),
-      averageUncertainty,
-      minimumEventCount,
-      residualMultiplier: playerResidualMultiplier(first, second, production),
-    };
-    context.matchups.set(key, matchup);
-    return matchup;
-  }
-
-  function commonCalibrations(probability, matchup, model, context) {
-    if (model.historical) return probability;
-    const production = model.production;
-    probability = logistic(logit(probability) * matchup.residualMultiplier);
-
-    const confidence = production.ratingConfidence;
-    const medianConfidence = [...matchup.alternativeLogits]
-      .map(Math.abs).sort((a, b) => a - b)[1];
-    if (medianConfidence >= confidence.minimum_median_abs_logit &&
-        (confidence.maximum_median_abs_logit == null ||
-          medianConfidence < confidence.maximum_median_abs_logit)) {
-      probability = logistic(logit(probability) * Math.exp(confidence.logit_strength));
-    }
-
-    const dispersion = production.ratingDispersion;
-    const route = dispersion.routes.find((item) =>
-      item.target_team_size === (model.name === '2v2' ? '2v2' : '1v1') &&
-      !(item.excluded_bracket_kind === 'hunts-bracket' && model.name === 'huntsman'));
-    if (route) {
-      const range = Math.max(...matchup.alternativeLogits) - Math.min(...matchup.alternativeLogits);
-      const direction = Math.sign(logit(probability));
-      const supporters = matchup.alternativeLogits.filter((value) => Math.sign(value) * direction > 0).length;
-      if (range >= route.minimum_dispersion && supporters >= dispersion.minimum_supporting_families) {
-        probability = logistic(logit(probability) * Math.exp(dispersion.logit_strength));
-      }
-    }
-
-    probability = logistic(logit(probability) * context.fieldMultiplier);
-
-    if (model.name === 'main') {
-      const parameters = production.contextualRatingMixture;
-      const sorted = [...matchup.alternativeLogits].sort((a, b) => a - b);
-      const productionLogit = logit(probability);
-      const disagreement = sorted[1] - productionLogit;
-      const gates = {
-        dispersion: sorted[2] - sorted[0],
-        uncertainty: matchup.averageUncertainty,
-        experience: Math.log1p(matchup.minimumEventCount),
-        confidence: Math.abs(productionLogit),
-      };
-      let adjustment = parameters.coefficients[0] * disagreement;
-      for (let index = 1; index < parameters.features.length; index++) {
-        const name = parameters.features[index];
-        const normalization = parameters.normalization[name];
-        const standardized = clamp(
-          (gates[name] - normalization.center) / normalization.scale, -3, 3);
-        adjustment += parameters.coefficients[index] * disagreement * standardized;
-      }
-      probability = logistic(productionLogit + clamp(
-        adjustment, -parameters.adjustment_cap, parameters.adjustment_cap));
-    }
-    return probability;
-  }
-
-  function simulatorPrediction(first, second, model, context, live) {
-    const matchup = simulatorMatchup(first, second, model, context);
-    let probability = matchup.preEventProbability;
-    let liveLogit = matchup.branchLogit;
-    if (model.name === 'huntsman') {
-      const form = (entry) => average(entry.members.map((uid) => live.huntsman.get(uid) || 0));
-      liveLogit += form(first) - form(second);
-      probability = logistic(liveLogit);
-    } else if (model.name === '2v2') {
-      const parameters = model.production.twoVTwo.dependencyLive;
-      const shrunk = (entry) => {
-        const key = rosterKey(entry);
-        const rating = live.twoVTwoRatings.get(key) || 0;
-        const games = live.twoVTwoGames.get(key) || 0;
-        return rating * games / (games + parameters.prior_waves);
-      };
-      probability = logistic(logit(probability) + parameters.strength * (shrunk(first) - shrunk(second)));
-      probability = logistic(model.production.twoVTwo.confidenceTemperature * logit(probability));
-    }
-    return {
-      probability: commonCalibrations(probability, matchup, model, context),
-      liveLogit,
-      preEventProbability: matchup.preEventProbability,
-    };
-  }
-
-  function simulatorContext(entries, model) {
-    return {
-      matchups: new Map(),
-      fieldMultiplier: model.historical ? 1 : eventFieldMultiplier(entries, model),
-    };
-  }
-
-  function seededRandom(seed) {
-    let value = seed >>> 0;
-    return () => {
-      value = (value + 0x6D2B79F5) >>> 0;
-      let mixed = value;
-      mixed = Math.imul(mixed ^ mixed >>> 15, mixed | 1);
-      mixed ^= mixed + Math.imul(mixed ^ mixed >>> 7, mixed | 61);
-      return ((mixed ^ mixed >>> 14) >>> 0) / 4294967296;
-    };
-  }
-
-  function shuffled(values, random) {
-    const result = values.slice();
-    for (let i = result.length - 1; i > 0; i--) {
-      const j = Math.floor(random() * (i + 1));
-      [result[i], result[j]] = [result[j], result[i]];
-    }
-    return result;
-  }
-
-  function challongeSeedOrder(bracketSize) {
-    let seeds = [1, 2];
-    for (let size = 4; size <= bracketSize; size *= 2) {
-      seeds = seeds.flatMap((seed) => [seed, size + 1 - seed]);
-    }
-    return seeds;
-  }
-
-  function simulatorDrawSeed(baseSeed, index) {
-    return (baseSeed + Math.imul(index, 0x9E3779B1)) >>> 0;
-  }
-
-  function generatedSimulatorBracket(entries, random, ordered) {
-    const bracketSize = 2 ** Math.ceil(Math.log2(entries.length));
-    const placed = ordered ? entries : shuffled(entries, random);
-    const bySeed = new Map(placed.map((entry, index) => [index + 1, entry]));
-    const seedOrder = challongeSeedOrder(bracketSize);
-    const pairSlots = [];
-    for (let index = 0; index < seedOrder.length; index += 2) {
-      pairSlots.push([bySeed.get(seedOrder[index]), bySeed.get(seedOrder[index + 1])].filter(Boolean));
-    }
-
-    const matchNodes = [];
-    let identifier = 1;
-    const leaf = (entry) => ({ entry, depth: -1, identifier: null });
-    const matchNode = (first, second, round) => {
-      const node = {
-        first,
-        second,
-        round,
-        depth: Math.max(first.depth, second.depth) + 1,
-        identifier: identifier++,
-        winner: null,
-      };
-      matchNodes.push(node);
-      return node;
-    };
-    let roots = pairSlots.map((pair) => pair.length === 1
-      ? leaf(pair[0])
-      : matchNode(leaf(pair[0]), leaf(pair[1]), 1));
-    for (let round = 2; roots.length > 1; round++) {
-      const next = [];
-      for (let index = 0; index < roots.length; index += 2) {
-        next.push(matchNode(roots[index], roots[index + 1], round));
-      }
-      roots = next;
-    }
-    return { root: roots[0], matchNodes, totalRounds: Math.log2(bracketSize) };
-  }
-
-  function importedSimulatorBracket(entries, definition) {
-    const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
-    const nodes = new Map(definition.matches.map((match) => [match.identifier, {
-      identifier: match.identifier,
-      round: match.round,
-      first: null,
-      second: null,
-      depth: null,
-      winner: null,
-    }]));
-    const leaf = (entry) => ({ entry, depth: -1, identifier: null });
-    const childNode = (child) => child.type === 'match'
-      ? nodes.get(child.id)
-      : leaf(entriesById.get(child.id));
-    for (const match of definition.matches) {
-      const node = nodes.get(match.identifier);
-      node.first = childNode(match.first);
-      node.second = childNode(match.second);
-      if (!node.first || !node.second || (node.first.entry == null && node.first.identifier == null) ||
-          (node.second.entry == null && node.second.identifier == null)) return null;
-    }
-    const depth = (node) => {
-      if (node.depth != null) return node.depth;
-      node.depth = Math.max(depth(node.first), depth(node.second)) + 1;
-      return node.depth;
-    };
-    const root = nodes.get(definition.rootIdentifier);
-    if (!root) return null;
-    depth(root);
-    return { root, matchNodes: [...nodes.values()], totalRounds: definition.maxRound };
-  }
-
-  function simulatorDrawSettings() {
-    if (simulatorState.useOriginalBracket[simulatorState.mode] &&
-        simulatorState.originalBrackets[simulatorState.mode]) {
-      return { mode: 'original', original: simulatorState.originalBrackets[simulatorState.mode] };
-    }
-    return { mode: simulatorState.drawMode[simulatorState.mode] };
-  }
-
-  function simulateBracket(entries, model, stats, seed, capture, sharedContext, drawSettings) {
-    const random = seededRandom(seed);
-    const settings = drawSettings || { mode: 'random' };
-    const bracket = settings.mode === 'original'
-      ? importedSimulatorBracket(entries, settings.original)
-      : generatedSimulatorBracket(entries, random, settings.mode === 'ordered');
-    if (!bracket) return null;
-    const { root, matchNodes, totalRounds } = bracket;
-
-    const context = sharedContext || simulatorContext(entries, model);
-    const live = {
-      huntsman: new Map(),
-      twoVTwoRatings: new Map(),
-      twoVTwoGames: new Map(),
-    };
-    const matches = [];
-    const wave = (node) => model.name === '2v2' ? node.depth : node.round;
-    const waves = new Map();
-    for (const node of matchNodes) {
-      const key = wave(node);
-      if (!waves.has(key)) waves.set(key, []);
-      waves.get(key).push(node);
-    }
-    for (const waveNumber of [...waves.keys()].sort((a, b) => a - b)) {
-      const nodes = waves.get(waveNumber);
-      const huntsmanDeltas = new Map();
-      const rosterDeltas = new Map();
-      const rosterAppearances = new Map();
-      for (const node of nodes) {
-        const first = node.first.entry || node.first.winner;
-        const second = node.second.entry || node.second.winner;
-        if (stats && node.round === totalRounds) {
-          stats.get(first.id).finals++;
-          stats.get(second.id).finals++;
-        }
-        const prediction = simulatorPrediction(
-          first, second, model, context, live);
-        const winner = random() < prediction.probability ? first : second;
-        const loser = winner === first ? second : first;
-        if (model.name === 'huntsman') {
-          const winnerLogit = winner === first ? prediction.liveLogit : -prediction.liveLogit;
-          const parameters = model.live;
-          const update = parameters.learningRate *
-            (1 - logistic(parameters.surpriseTemperature * winnerLogit));
-          for (const uid of winner.members) huntsmanDeltas.set(uid, (huntsmanDeltas.get(uid) || 0) + update);
-          for (const uid of loser.members) huntsmanDeltas.set(uid, (huntsmanDeltas.get(uid) || 0) - update);
-        } else if (model.name === '2v2') {
-          const winnerProbability = winner === first
-            ? prediction.preEventProbability : 1 - prediction.preEventProbability;
-          const residual = 1 - winnerProbability;
-          for (const [entry, sign] of [[winner, 1], [loser, -1]]) {
-            const key = rosterKey(entry);
-            rosterDeltas.set(key, (rosterDeltas.get(key) || 0) + sign * residual);
-            rosterAppearances.set(key, (rosterAppearances.get(key) || 0) + 1);
-          }
-        }
-        node.winner = winner;
-        if (capture) matches.push({
-          key: node.identifier, ident: node.identifier, round: node.round,
-          p1: first.pi, p2: second.pi, w: winner.pi, l: loser.pi,
-          s1: winner === first ? 1 : 0, s2: winner === second ? 1 : 0,
-          st: 0, isGroup: false,
-          pr1: node.first.identifier, pr2: node.second.identifier,
-          videos: [[], []],
-        });
-      }
-      if (model.name === 'huntsman') {
-        const parameters = model.live;
-        const playerIds = new Set([...live.huntsman.keys(), ...huntsmanDeltas.keys()]);
-        for (const uid of playerIds) {
-          live.huntsman.set(uid, clamp(
-            parameters.retention * (live.huntsman.get(uid) || 0) +
-              (huntsmanDeltas.get(uid) || 0),
-            -0.45,
-            0.45
-          ));
-        }
-      } else if (model.name === '2v2') {
-        for (const [key, delta] of rosterDeltas) {
-          live.twoVTwoRatings.set(key,
-            (live.twoVTwoRatings.get(key) || 0) + delta / rosterAppearances.get(key));
-          live.twoVTwoGames.set(key, (live.twoVTwoGames.get(key) || 0) + 1);
-        }
-      }
-    }
-    const champion = root.winner;
-    if (stats) stats.get(champion.id).wins++;
-    if (!capture) return null;
-    matches.sort((left, right) => left.key - right.key);
-    const parts = entries.map((entry) => ({
-      pi: entry.pi,
-      name: entry.members.map(playerName).join(' & '),
-      members: entry.members,
-      uids: entry.members,
-      rawMembers: entry.members.map((uid) => [playerName(uid), uid]),
-    }));
-    return {
-      slug: '__simulator_draw__', title: settings.mode === 'random' ? 'Randomized draw' : 'Simulated bracket', type: 'SE',
-      teamSize: simulatorState.mode, maxRound: totalRounds, minRound: 0,
-      parts, matches,
-    };
-  }
-
-  function simulatorResultsHtml(entries, stats, trials, drawSettings) {
-    const ranked = entries.slice().sort((left, right) =>
-      stats.get(right.id).wins - stats.get(left.id).wins ||
-      simulatorEntryName(left).localeCompare(simulatorEntryName(right)));
-    const favorite = ranked[0];
-    const favoriteChance = stats.get(favorite.id).wins / trials;
-    const percentage = (value) => {
-      const percent = value * 100;
-      return (percent < 1 && percent > 0 ? percent.toFixed(2) : percent.toFixed(1)) + '%';
-    };
-    const rows = ranked.map((entry, index) => {
-      const result = stats.get(entry.id);
-      const winChance = result.wins / trials;
-      const finalChance = result.finals / trials;
-      return '<tr><td class="rank">' + (index + 1) + '</td><td>' + simulatorEntryHtml(entry, false) + '</td>' +
-        '<td class="num">' + percentage(finalChance) + '</td>' +
-        '<td class="simulator-chance"><div><strong>' + percentage(winChance) + '</strong>' +
-        '<span class="chance-track"><span style="width:' + Math.max(winChance * 100, winChance ? 0.5 : 0) + '%"></span></span></div></td></tr>';
-    }).join('');
-    const summary = drawSettings.mode === 'random'
-      ? num(trials) + ' independently randomized single-elimination brackets'
-      : num(trials) + (drawSettings.mode === 'original'
-        ? ' simulations of the imported tournament bracket'
-        : ' simulations using the participant order shown above');
-    const sampleHeading = drawSettings.mode === 'random' ? 'Randomized draws' : 'Simulated outcomes';
-    const sampleLabel = drawSettings.mode === 'random' ? 'Draw' : 'Outcome';
-    return '<section class="card simulator-favorite"><div class="simulator-favorite-avatar">' +
-      favorite.members.map((uid) => avatarHtml(uid, 'large')).join('') + '</div><div><div class="t-label">Most likely champion</div>' +
-      '<h2>' + simulatorEntryHtml(favorite, false) + '</h2><div class="simulator-favorite-chance">' +
-      percentage(favoriteChance) + ' chance to win</div></div></section>' +
-      '<section class="card"><div class="simulator-results-head"><div><h2>Predicted finish</h2>' +
-      '<p class="small mut">' + summary + '</p></div>' +
-      '<span class="chip accent">' + entries.length + ' entries</span></div>' +
-      '<div class="tbl-wrap"><table class="tbl simulator-table"><thead><tr><th class="rank">#</th><th>Entry</th>' +
-      '<th class="num">Reach final</th><th>Win chance</th></tr></thead><tbody>' + rows + '</tbody></table></div></section>' +
-      '<section class="card simulator-sample"><div class="simulator-results-head"><div><h2>' + sampleHeading + '</h2></div>' +
-      '<output id="simulator-draw-label">' + sampleLabel + ' 1 of ' + num(trials) + '</output></div>' +
-      '<input id="simulator-draw-slider" type="range" min="1" max="' + trials + '" value="1" aria-label="' + sampleLabel + '">' +
-      '<div id="simulator-draw-bracket"></div></section>';
-  }
-
-  function simulatorEntryListHtml(entries, orderLocked) {
-    if (!entries.length) return '<div class="simulator-entry-empty">No entries added yet.</div>';
-    return '<div class="simulator-entry-list">' + entries.map((entry, index) =>
-      '<div class="simulator-entry-row">' + simulatorEntryHtml(entry, false) +
-      '<span class="simulator-entry-actions"><button type="button" class="simulator-entry-move" data-simulator-move="' +
-      index + '" data-direction="-1"' + (index && !orderLocked ? '' : ' disabled') + ' aria-label="Move ' +
-      esc(simulatorEntryName(entry)) + ' up" title="Move up">↑</button>' +
-      '<button type="button" class="simulator-entry-move" data-simulator-move="' + index + '" data-direction="1"' +
-      (index === entries.length - 1 || orderLocked ? ' disabled' : '') + ' aria-label="Move ' + esc(simulatorEntryName(entry)) +
-      ' down" title="Move down">↓</button><button type="button" class="simulator-entry-remove" data-simulator-remove="' +
-      index + '" aria-label="Remove ' + esc(simulatorEntryName(entry)) + '">Remove</button></span></div>').join('') + '</div>';
-  }
-
-  function simulatorSkillSnapshot(data, snapshotIndex) {
-    if (snapshotIndex == null) return null;
-    const eventKey = data.snapshots[snapshotIndex]?.[2];
-    return window.TBC_SIMULATOR_SKILL_HISTORY?.snapshots.find((snapshot) => snapshot[0] === eventKey) || null;
-  }
-
-  function simulatorModelsAtSnapshot(models, snapshot) {
-    if (!snapshot) return models;
-    const output = {};
-    for (const [name, model] of Object.entries(models)) {
-      const skills = name === 'main' ? snapshot[1] : name === 'huntsman' ? snapshot[2] : snapshot[3];
-      const pairs = name === '2v2' ? snapshot[4] : [];
-      output[name] = {
-        ...model,
-        historical: true,
-        skills: new Map(skills.map(([uid, mean, variance]) => [uid, { mean, variance }])),
-        pairs: new Map(pairs.map(([first, second, mean, variance]) =>
-          [[first, second].sort((a, b) => String(a).localeCompare(String(b))).join('|'), { mean, variance }])),
-      };
-    }
-    return output;
-  }
-
-  function prepareSimulatorModels(data, snapshotIndex) {
-    const historicalSnapshot = simulatorSkillSnapshot(data, snapshotIndex);
-    if (currentSimulatorModels) return simulatorModelsAtSnapshot(currentSimulatorModels, historicalSnapshot);
-    const playerFeatures = new Map(data.predictor.features.players.map(
-      ([uid, attendanceFast, slow1v1, slow2v2, opponentForm]) => [uid, {
-        attendanceFast, slow1v1, slow2v2, opponentForm,
-      }]));
-    const rosterFeatures = new Map(data.predictor.features.rosters.map(([first, second, value]) =>
-      [[first, second].sort((a, b) => String(a).localeCompare(String(b))).join('|'), value]));
-    const productionRaw = data.predictor.production;
-    const dynamicSkills = (rows) => new Map(rows.map(([uid, mean, variance]) =>
-      [uid, { mean, variance }]));
-    const reliability = (raw) => ({
-      parameters: raw.parameters,
-      defaults: raw.defaults,
-      players: new Map(raw.players.map(([uid, oneVOne, twoVTwo]) => [uid, [oneVOne, twoVTwo]])),
-    });
-    const alternatives = productionRaw.alternatives.map((raw) => {
-      let skills;
-      if (raw.family === 'gaussian') {
-        skills = dynamicSkills(raw.skills);
-      } else if (raw.family === 'adaptive_elo') {
-        skills = new Map(raw.skills.map(([uid, rating]) => [uid, rating]));
-      } else {
-        skills = new Map(raw.skills.map(([uid, rating, deviation]) =>
-          [uid, { rating, deviation }]));
-      }
-      return { ...raw, skills };
-    });
-    const twoVTwoRaw = productionRaw.twoVTwo;
-    const production = {
-      alternatives,
-      uncertaintySkills: dynamicSkills(productionRaw.uncertaintySkills),
-      eventCounts: new Map(productionRaw.eventCounts),
-      playerResidualVolatility: reliability(productionRaw.playerResidualVolatility),
-      eventFieldVolatility: reliability(productionRaw.eventFieldVolatility),
-      ratingConfidence: productionRaw.ratingConfidence,
-      ratingDispersion: {
-        ...productionRaw.ratingDispersion,
-        routes: Object.values(productionRaw.ratingDispersion.routes),
-      },
-      contextualRatingMixture: productionRaw.contextualRatingMixture,
-      twoVTwo: {
-        aggregation: twoVTwoRaw.aggregation,
-        dependencyLive: twoVTwoRaw.dependencyLive,
-        confidenceTemperature: twoVTwoRaw.confidenceTemperature,
-        overall: dynamicSkills(twoVTwoRaw.signals.overall),
-        format: dynamicSkills(twoVTwoRaw.signals.format),
-        solo: dynamicSkills(twoVTwoRaw.signals.solo),
-        pairResidual: {
-          name: twoVTwoRaw.signals.pairResidual.name,
-          prior: twoVTwoRaw.signals.pairResidual.prior,
-          values: new Map(twoVTwoRaw.signals.pairResidual.values.map(
-            ([first, second, rating, games]) =>
-              [[first, second].sort((a, b) => String(a).localeCompare(String(b))).join('|'), { rating, games }]
-          )),
-        },
-        playerResidual: {
-          name: twoVTwoRaw.signals.playerResidual.name,
-          prior: twoVTwoRaw.signals.playerResidual.prior,
-          players: new Map(twoVTwoRaw.signals.playerResidual.values.map(
-            ([uid, rating, games]) => [uid, { rating, games }]
-          )),
-        },
-      },
-    };
-    const output = {};
-    for (const [name, raw] of Object.entries(data.predictor.models)) {
-      output[name] = {
-        ...raw,
-        name,
-        historical: false,
-        production,
-        playerFeatures,
-        rosterFeatures,
-        skills: new Map(raw.skills.map(([uid, mean, variance, matches]) =>
-          [uid, { mean, variance, matches }])),
-        pairs: new Map((raw.pairs || []).map(([first, second, mean, variance]) =>
-          [[first, second].sort((a, b) => String(a).localeCompare(String(b))).join('|'), { mean, variance }])),
-      };
-    }
-    currentSimulatorModels = output;
-    return simulatorModelsAtSnapshot(output, historicalSnapshot);
-  }
-
-  function viewSimulator() {
-    const entries = simulatorEntries();
-    const playerCount = new Set(entries.flatMap((entry) => entry.members)).size;
-    const originalBracket = simulatorState.originalBrackets[simulatorState.mode];
-    const useOriginalBracket = Boolean(originalBracket && simulatorState.useOriginalBracket[simulatorState.mode]);
-    const modelChoices = simulatorState.mode === '1v1'
-      ? '<div class="simulator-field"><span class="simulator-label">Bracket model</span>' +
-        '<div class="simulator-modes" role="group" aria-label="1v1 bracket model">' +
-        [['main', 'Main bracket'], ['huntsman', 'Huntsman bracket']].map(([value, label]) =>
-          '<button type="button" data-simulator-bracket="' + value + '" aria-pressed="' +
-          (simulatorState.bracket === value) + '">' + label + '</button>').join('') + '</div></div>'
-      : '';
-    const picker = simulatorState.mode === '1v1'
-      ? simulatorPickerHtml('simulator-player', 'Add player')
-      : '<div class="simulator-picker-grid">' + simulatorPickerHtml('simulator-player-1', 'Teammate 1') +
-        simulatorPickerHtml('simulator-player-2', 'Teammate 2') + '</div>' +
-        '<button class="btn" type="button" id="simulator-add-team" disabled>Add team</button>';
-    const html = '<h1>Bracket predictor</h1>' +
-      '<p class="lede">Build a field, randomize the bracket thousands of times, and estimate who is most likely to win.</p>' +
-      '<div class="simulator-layout"><section class="card simulator-config"><div class="simulator-field">' +
-      '<span class="simulator-label">Format</span><div class="simulator-modes" role="group" aria-label="Tournament format">' +
-      ['1v1', '2v2'].map((mode) => '<button type="button" data-simulator-mode="' + mode + '" aria-pressed="' +
-        (simulatorState.mode === mode) + '">' + mode + '</button>').join('') + '</div></div>' + modelChoices +
-      '<div class="rating-config simulator-snapshot"><div class="rating-config-head"><span>Skill snapshot</span>' +
-      '<output id="simulator-snapshot-label">Loading skill history…</output></div>' +
-      '<input id="simulator-snapshot" type="range" min="0" max="0" value="0" disabled aria-label="TBC2 skill snapshot">' +
-      '<p class="small mut">Historical snapshots use the TBC2 skills known after that tournament group. Group 092 is the pre-TBC2 baseline; “Today” uses every available result.</p></div>' +
-      '<div class="simulator-field"><span class="simulator-label">Participant order</span>' +
-      '<div class="simulator-modes" role="group" aria-label="Participant order">' +
-      [['random', 'Randomize'], ['ordered', 'Use list order']].map(([value, label]) =>
-        '<button type="button" data-simulator-draw-mode="' + value + '" aria-pressed="' +
-        (simulatorState.drawMode[simulatorState.mode] === value) + '"' + (useOriginalBracket ? ' disabled' : '') +
-        '>' + label + '</button>').join('') + '</div>' +
-      '<label class="simulator-original-bracket"><input id="simulator-use-original" type="checkbox"' +
-      (useOriginalBracket ? ' checked' : '') + (originalBracket ? '' : ' disabled') + '> ' +
-      (originalBracket ? 'Use exact bracket from ' + esc(originalBracket.title) : 'Use exact bracket from imported tournament') +
-      '</label></div>' +
-      '<div class="simulator-field"><div class="simulator-entry-heading"><span class="simulator-label">Entries</span>' +
-      '<span class="small mut">' + entries.length + ' / 64</span></div>' + simulatorEntryListHtml(entries, useOriginalBracket) + '</div>' +
-      '<div class="simulator-field">' + picker + '</div>' +
-      '<div class="simulator-import-row">' + simulatorTournamentPickerHtml() +
-      '<button class="btn" type="button" id="simulator-import" disabled>Add all ' +
-      (simulatorState.mode === '2v2' ? 'teams' : 'entries') + '</button></div>' +
-      '<p class="small mut simulator-import-note">Imported entries use the selected skill snapshot. Choose a snapshot before the tournament to avoid including its results.</p>' +
-      '<div class="simulator-actions"><button class="btn" type="button" id="simulator-clear"' +
-      (entries.length ? '' : ' disabled') + '>Clear field</button>' +
-      '<label><span class="simulator-label">Simulations</span><select id="simulator-trials">' +
-      [1000, 10000, 50000].map((value) => '<option value="' + value + '"' +
-        (simulatorState.trials === value ? ' selected' : '') + '>' + num(value) + '</option>').join('') +
-      '</select></label><button class="btn simulator-run" type="button" id="simulator-run" disabled>Loading model…</button></div>' +
-      '<div class="simulator-errors" id="simulator-errors" role="alert" hidden></div></section>' +
-      '<aside class="card simulator-about"><h2>How it works</h2><p>The simulator assigns byes using Challonge’s bracket layout, then plays out each match using the TBC2 skill model for the selected bracket.</p>' +
-      '<p>Later Huntsman and 2v2 rounds incorporate the earlier simulated results using the predictor’s live adjustments.</p>' +
-      '</aside></div>' +
-      '<div class="simulator-results section" id="simulator-results"><div class="card simulator-empty"><strong>Your forecast will appear here.</strong>' +
-      '<span>Add at least two entries, then run the simulator.</span></div></div>';
-
-    render('simulator', 'Bracket Predictor', html, (root) => {
-      const trials = root.querySelector('#simulator-trials');
-      const run = root.querySelector('#simulator-run');
-      const clear = root.querySelector('#simulator-clear');
-      const importButton = root.querySelector('#simulator-import');
-      const snapshotSlider = root.querySelector('#simulator-snapshot');
-      const snapshotLabel = root.querySelector('#simulator-snapshot-label');
-      const errors = root.querySelector('#simulator-errors');
-      const results = root.querySelector('#simulator-results');
-      const excluded = () => new Set(simulatorState.entries[simulatorState.mode].flat());
-
-      const updateSnapshotLabel = (data) => {
-        if (simulatorState.skillSnapshot == null) {
-          snapshotLabel.textContent = 'Today · ' + fmtDate(data.predictor.generated);
-          return;
-        }
-        const snapshot = data.snapshots[simulatorState.skillSnapshot];
-        const group = snapshot && TBC.groups.find((item) => item.id === snapshot[0]);
-        snapshotLabel.textContent = snapshot
-          ? fmtDate(snapshot[1]) + ' · Group ' + snapshot[0] + (group ? ' · ' + group.title : '')
-          : 'Snapshot unavailable';
-      };
-
-      const enableSnapshotSlider = (data) => {
-        const availableEvents = new Set(window.TBC_SIMULATOR_SKILL_HISTORY.snapshots.map((snapshot) => snapshot[0]));
-        const firstSnapshot = data.snapshots.findIndex((snapshot) => availableEvents.has(snapshot[2]));
-        if (simulatorState.skillSnapshot != null && simulatorState.skillSnapshot < firstSnapshot) {
-          simulatorState.skillSnapshot = firstSnapshot;
-          simulatorModels = prepareSimulatorModels(data, simulatorState.skillSnapshot);
-        }
-        snapshotSlider.min = String(firstSnapshot);
-        snapshotSlider.max = String(data.snapshots.length);
-        snapshotSlider.value = String(simulatorState.skillSnapshot == null
-          ? data.snapshots.length : simulatorState.skillSnapshot);
-        snapshotSlider.disabled = false;
-        updateSnapshotLabel(data);
-      };
-
-      root.querySelectorAll('[data-simulator-mode]').forEach((button) => {
-        button.addEventListener('click', () => {
-          simulatorState.mode = button.dataset.simulatorMode;
-          viewSimulator();
-        });
-      });
-      root.querySelectorAll('[data-simulator-bracket]').forEach((button) => {
-        button.addEventListener('click', () => {
-          simulatorState.bracket = button.dataset.simulatorBracket;
-          viewSimulator();
-        });
-      });
-      root.querySelectorAll('[data-simulator-draw-mode]').forEach((button) => {
-        button.addEventListener('click', () => {
-          simulatorState.drawMode[simulatorState.mode] = button.dataset.simulatorDrawMode;
-          simulatorState.useOriginalBracket[simulatorState.mode] = false;
-          viewSimulator();
-        });
-      });
-      root.querySelector('#simulator-use-original').addEventListener('change', (event) => {
-        simulatorState.useOriginalBracket[simulatorState.mode] = event.target.checked;
-        viewSimulator();
-      });
-      root.querySelectorAll('[data-simulator-remove]').forEach((button) => {
-        button.addEventListener('click', () => {
-          simulatorState.entries[simulatorState.mode].splice(Number(button.dataset.simulatorRemove), 1);
-          clearSimulatorOriginalBracket();
-          viewSimulator();
-        });
-      });
-      root.querySelectorAll('[data-simulator-move]').forEach((button) => {
-        button.addEventListener('click', () => {
-          const entriesForMode = simulatorState.entries[simulatorState.mode];
-          const index = Number(button.dataset.simulatorMove);
-          const next = index + Number(button.dataset.direction);
-          [entriesForMode[index], entriesForMode[next]] = [entriesForMode[next], entriesForMode[index]];
-          viewSimulator();
-        });
-      });
-      trials.addEventListener('change', () => { simulatorState.trials = Number(trials.value); });
-      snapshotSlider.addEventListener('input', () => {
-        const data = window.TBC_RATING_HISTORY;
-        if (!data) return;
-        const value = Number(snapshotSlider.value);
-        simulatorState.skillSnapshot = value === data.snapshots.length ? null : value;
-        simulatorModels = prepareSimulatorModels(data, simulatorState.skillSnapshot);
-        updateSnapshotLabel(data);
-        results.innerHTML = '<div class="card simulator-empty"><strong>Skill snapshot changed.</strong>' +
-          '<span>Run the simulator again to update the forecast.</span></div>';
-      });
-      clear.addEventListener('click', () => {
-        simulatorState.entries[simulatorState.mode] = [];
-        clearSimulatorOriginalBracket();
-        viewSimulator();
-      });
-
-      let importTournament = null;
-      wireSimulatorTournamentPicker(root, (tournament) => {
-        importTournament = tournament;
-        importButton.disabled = !tournament;
-      });
-      importButton.addEventListener('click', () => {
-        if (!importTournament) return;
-        const imported = simulatorImportData(importTournament);
-        const added = simulatorState.entries[simulatorState.mode];
-        const usedPlayers = new Set(added.flat());
-        const canUseExactBracket = added.length === 0 && imported.complete;
-        for (const members of imported.entries) {
-          if (members.some((uid) => usedPlayers.has(uid)) || added.length >= 64) {
-            continue;
-          }
-          added.push(members.slice());
-          members.forEach((uid) => usedPlayers.add(uid));
-        }
-        const definition = canUseExactBracket
-          ? originalBracketDefinition(importTournament, imported.entryIdsByParticipant)
-          : null;
-        simulatorState.originalBrackets[simulatorState.mode] = definition;
-        simulatorState.useOriginalBracket[simulatorState.mode] = false;
-        viewSimulator();
-      });
-
-      if (simulatorState.mode === '1v1') {
-        wireSimulatorPicker(root, 'simulator-player', excluded, (uid) => {
-          if (simulatorState.entries['1v1'].length < 64) simulatorState.entries['1v1'].push([uid]);
-          clearSimulatorOriginalBracket();
-          viewSimulator();
-        });
-      } else {
-        const draft = [null, null];
-        const addTeam = root.querySelector('#simulator-add-team');
-        const updateAddTeam = () => { addTeam.disabled = !draft[0] || !draft[1] || entries.length >= 64; };
-        const first = wireSimulatorPicker(root, 'simulator-player-1', () => {
-          const values = excluded();
-          if (draft[1] != null) values.add(draft[1]);
-          return values;
-        }, (uid) => { draft[0] = uid; updateAddTeam(); },
-        () => { draft[0] = null; updateAddTeam(); });
-        const second = wireSimulatorPicker(root, 'simulator-player-2', () => {
-          const values = excluded();
-          if (draft[0] != null) values.add(draft[0]);
-          return values;
-        }, (uid) => { draft[1] = uid; updateAddTeam(); },
-        () => { draft[1] = null; updateAddTeam(); });
-        addTeam.addEventListener('click', () => {
-          if (!draft[0] || !draft[1] || simulatorState.entries['2v2'].length >= 64) return;
-          simulatorState.entries['2v2'].push(draft.slice());
-          clearSimulatorOriginalBracket();
-          first.clear();
-          second.clear();
-          viewSimulator();
-        });
-      }
-
-      run.addEventListener('click', () => {
-        const currentEntries = simulatorEntries();
-        const model = simulatorModel();
-        if (currentEntries.length < 2 || !model) return;
-        errors.hidden = true;
-        run.disabled = true;
-        run.textContent = 'Simulating…';
-        requestAnimationFrame(() => {
-          const stats = new Map(currentEntries.map((entry) => [entry.id, { wins: 0, finals: 0 }]));
-          const context = simulatorContext(currentEntries, model);
-          const drawSettings = simulatorDrawSettings();
-          const randomSeed = new Uint32Array(1);
-          if (window.crypto?.getRandomValues) window.crypto.getRandomValues(randomSeed);
-          else randomSeed[0] = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
-          for (let index = 0; index < simulatorState.trials; index++) {
-            simulateBracket(currentEntries, model, stats,
-              simulatorDrawSeed(randomSeed[0], index), false, context, drawSettings);
-          }
-          replaceAvatarHtml(results, simulatorResultsHtml(
-            currentEntries, stats, simulatorState.trials, drawSettings));
-          const slider = results.querySelector('#simulator-draw-slider');
-          const label = results.querySelector('#simulator-draw-label');
-          const bracket = results.querySelector('#simulator-draw-bracket');
-          const draw = () => {
-            const index = Number(slider.value) - 1;
-            label.textContent = (drawSettings.mode === 'random' ? 'Draw ' : 'Outcome ') +
-              num(index + 1) + ' of ' + num(simulatorState.trials);
-            const tournament = simulateBracket(
-              currentEntries, model, null, simulatorDrawSeed(randomSeed[0], index), true, context, drawSettings);
-            replaceAvatarHtml(bracket, bracketHtml(tournament));
-          };
-          slider.addEventListener('input', draw);
-          draw();
-          run.disabled = false;
-          run.textContent = 'Run simulation';
-        });
-      });
-
-      const enable = () => {
-        const ready = Boolean(simulatorModel());
-        run.disabled = !ready || entries.length < 2 || playerCount < entries.length * Number(simulatorState.mode[0]);
-        run.textContent = ready ? 'Run simulation' : 'Model unavailable';
-      };
-      if (simulatorModels && window.TBC_RATING_HISTORY && window.TBC_SIMULATOR_SKILL_HISTORY) {
-        enableSnapshotSlider(window.TBC_RATING_HISTORY);
-        enable();
-      }
-      else Promise.all([loadRatingHistory(), loadSimulatorSkillHistory()]).then(([data]) => {
-        if (!run.isConnected) return;
-        simulatorModels = prepareSimulatorModels(data, simulatorState.skillSnapshot);
-        enableSnapshotSlider(data);
-        enable();
-      }).catch(() => {
-        if (!run.isConnected) return;
-        run.textContent = 'Model unavailable';
-        errors.textContent = 'The current prediction model could not be loaded. Please try again.';
-        errors.hidden = false;
-      });
-    });
-  }
-
   /* ---------- videos ---------- */
 
-  const videosState = { q: '' };
+  const videosState = { q: '', year: '', ts: '' };
 
-  function availableVideoMatches() {
+  function availableVideoPovs() {
     const result = [];
     for (const t of TBC.tournaments) {
       for (const m of t.matches) {
-        const count = videosForSide(m, 0).length + videosForSide(m, 1).length;
-        if (count) result.push({ t, m, count });
+        const winSide = m.w === m.p1 ? 0 : m.w === m.p2 ? 1 : -1;
+        const sides = [0, 1].filter((side) => videosForSide(m, side).length);
+        sides.sort((a, b) => (a === winSide ? -1 : b === winSide ? 1 : a - b));
+        for (const side of sides) {
+          const videos = videosForSide(m, side);
+          result.push({ t, m, side, videos, isWinner: side === winSide });
+        }
       }
     }
     return result.sort((a, b) =>
-      b.t.date.localeCompare(a.t.date) || b.t.ti - a.t.ti || b.m.key - a.m.key);
+      b.t.date.localeCompare(a.t.date) || b.t.ti - a.t.ti || b.m.key - a.m.key ||
+      (a.isWinner === b.isWinner ? 0 : a.isWinner ? -1 : 1));
   }
 
-  function videoCardHtml(t, m, count) {
-    const availableSides = [0, 1].filter((side) => videosForSide(m, side).length);
-    const matchup = [m.p1, m.p2].map((pi) =>
-      pi >= 0 ? entryWithAvatars(t.parts[pi], false) : '<span class="mut">TBD</span>');
-    return '<article class="video-card">' +
-      '<div class="video-card-meta">' + esc(fmtDate(t.date)) + ' · ' + esc(bracketChipLabel(t)) +
-      ' · ' + esc(matchRoundName(t, m)) + ' · Match ' + m.ident + '</div>' +
-      '<h2>' + tournamentLink(t) + '</h2>' +
-      '<div class="video-matchup">' + matchup[0] + '<span class="mut">vs.</span>' + matchup[1] + '</div>' +
-      '<div class="video-list">' + availableSides.map((side) => {
-        const pi = side === 0 ? m.p1 : m.p2;
-        return '<div class="video-row"><span>' + entryWithAvatars(t.parts[pi], true) + '</span>' +
-          videoButtonHtml(t, m, side, true) + '</div>';
-      }).join('') + '</div>' +
-      '<div class="video-card-count">' + count + ' video' + (count === 1 ? '' : 's') + '</div>' +
-      '</article>';
+  function videoCardHtml(item) {
+    const { t, m, side, videos, isWinner } = item;
+    const g = TBC.groups[t.groupIdx];
+    const pi = side === 0 ? m.p1 : m.p2;
+    const oppPi = side === 0 ? m.p2 : m.p1;
+    const yt = videos[0]?.[0] ? youtubeVideoSource(videos[0][0]) : null;
+    const chip = eventBracketChipLabel(g, t);
+    const round = matchRoundName(t, m);
+    const sessionLabel = t.session && t.session !== 'unknown' ? 'Session ' + t.session : '';
+    const huntsLabel = t.bracketKind === 'hunts-bracket' ? 'Hunts bracket' : '';
+    const metaParts = [fmtDate(t.date), sessionLabel, huntsLabel, round].filter(Boolean);
+    const roleTag = (m.w >= 0 ? (isWinner ? '🏆 Winner POV' : '🥈 Finalist POV') : 'POV') +
+      (videos.length > 1 ? ' · ' + videos.length + ' parts' : '');
+
+    const povName = pi >= 0 ? eventEntryHtml(t.parts[pi]) : '<span class="mut">TBD</span>';
+    const oppHtml = oppPi >= 0
+      ? '<div class="vg-opp"><span class="mut">vs.</span>' +
+        (oppPi === m.w ? '<span class="eb-cup" title="Match winner">🏆</span>' : '') +
+        eventEntryHtml(t.parts[oppPi]) + '</div>'
+      : '';
+
+    const thumbHtml = yt
+      ? '<button class="vg-thumb" type="button" data-video-open ' +
+        'data-video-tournament="' + esc(t.slug) + '" data-video-match="' + m.key + '" data-video-side="' + side + '" ' +
+        'aria-label="Play ' + esc(g.title + ' ' + chip + ' ' + round) + ' POV">' +
+        '<img src="https://i.ytimg.com/vi/' + esc(yt.id) + '/mqdefault.jpg" alt="' + esc(g.title + ' ' + round) + '" loading="lazy">' +
+        '<span class="video-thumb-tag">' + esc(chip) + '</span>' +
+        '<span class="video-thumb-povs">' + esc(roleTag) + '</span>' +
+        '<span class="video-thumb-play" aria-hidden="true">▶</span>' +
+        '</button>'
+      : '';
+
+    return '<article class="video-card">' + thumbHtml +
+      '<div class="vg-body">' +
+      '<div class="video-card-meta">' + esc(metaParts.join(' · ')) + '</div>' +
+      '<h2 class="vg-title">' + tournamentLink(t, g.title) + '</h2>' +
+      '<div class="vg-pov-who">' + povName + '</div>' +
+      oppHtml +
+      '</div></article>';
   }
 
   function viewVideos() {
-    const all = availableVideoMatches();
+    const all = availableVideoPovs();
+    const years = [...new Set(all.map(({ t }) => t.year))].sort((a, b) => b - a);
+    const sizes = [...new Set(all.map(({ t }) => t.teamSize))].filter((s) => s !== 'unknown').sort();
     const html = '<h1>Match videos</h1>' +
-      '<div class="filters"><input type="search" id="video-q" placeholder="Filter by player or tournament…" value="' +
-      esc(videosState.q) + '"><span class="count" id="video-count"></span></div>' +
+      '<div class="filters">' +
+      '<input type="search" id="video-q" placeholder="Filter by player or tournament…" value="' + esc(videosState.q) + '">' +
+      '<select id="video-year"><option value="">All years</option>' +
+      years.map((y) => '<option value="' + y + '"' + (videosState.year === String(y) ? ' selected' : '') + '>' + y + '</option>').join('') +
+      '</select>' +
+      '<select id="video-ts"><option value="">All team sizes</option>' +
+      sizes.map((s) => '<option value="' + s + '"' + (videosState.ts === s ? ' selected' : '') + '>' + s + '</option>').join('') +
+      '</select>' +
+      '<span class="count" id="video-count"></span></div>' +
       '<div class="video-grid" id="video-list"></div>';
 
-    render('videos', 'Videos', html, (root) => {
+    render('videos', 'Match Videos', html, (root) => {
       const $list = root.querySelector('#video-list');
       const $count = root.querySelector('#video-count');
       function apply() {
         const q = videosState.q.trim().toLowerCase();
-        const rows = q ? all.filter(({ t, m }) => {
+        const rows = all.filter(({ t, m }) => {
+          if (videosState.year && String(t.year) !== videosState.year) return false;
+          if (videosState.ts && t.teamSize !== videosState.ts) return false;
+          if (!q) return true;
+          const g = TBC.groups[t.groupIdx];
           const playerTerms = [m.p1, m.p2]
             .filter((pi) => pi >= 0)
             .flatMap((pi) => {
@@ -3293,16 +2881,17 @@
               return [part.name, ...part.uids.map(playerSearchText)];
             })
             .join(' ');
-          return (t.title + ' ' + t.slug + ' ' + playerTerms).toLowerCase().includes(q);
-        }) : all;
-        $count.textContent = rows.length + ' of ' + all.length + ' matches';
-        replaceAvatarHtml($list, rows.map(({ t, m, count }) => videoCardHtml(t, m, count)).join('') ||
-          '<div class="card"><p class="mut">No videos match that filter.</p></div>');
+          return (g.title + ' ' + t.title + ' ' + t.slug + ' ' + playerTerms).toLowerCase().includes(q);
+        });
+        const totalVids = rows.reduce((s, r) => s + r.videos.length, 0);
+        $count.textContent = rows.length + (rows.length === 1 ? ' POV' : ' POVs') +
+          (totalVids !== rows.length ? ' · ' + totalVids + ' videos' : '');
+        replaceAvatarHtml($list, rows.map(videoCardHtml).join('') ||
+          '<div class="card"><p class="mut">No videos match those filters.</p></div>');
       }
-      root.querySelector('#video-q').addEventListener('input', (e) => {
-        videosState.q = e.target.value;
-        apply();
-      });
+      root.querySelector('#video-q').addEventListener('input', (e) => { videosState.q = e.target.value; apply(); });
+      root.querySelector('#video-year').addEventListener('change', (e) => { videosState.year = e.target.value; apply(); });
+      root.querySelector('#video-ts').addEventListener('change', (e) => { videosState.ts = e.target.value; apply(); });
       apply();
     });
   }
@@ -3317,7 +2906,7 @@
 
   const searchIdx = {
     players: [...TBC.players.values()].map((p) => ({
-      s: playerSearchText(p.id), p,
+      names: playerSearchNames(p), p,
     })),
     tournaments: TBC.tournaments.map((t) => ({
       s: (t.title + ' ' + t.slug).toLowerCase(), t,
@@ -3334,22 +2923,27 @@
     $search.removeAttribute('aria-activedescendant');
     if (q.length < 2) { closeSearch(); return; }
     const score = (s) => (s.startsWith(q) ? 0 : s.includes(' ' + q) ? 1 : s.includes(q) ? 2 : -1);
-    const ps = searchIdx.players.map((e) => ({ e, sc: score(e.s) })).filter((x) => x.sc >= 0)
-      .sort((a, b) => a.sc - b.sc || a.e.s.length - b.e.s.length).slice(0, 6);
+    const ps = searchIdx.players.map((e) => ({ e, sc: playerMatchScore(e.names, q) })).filter((x) => x.sc >= 0)
+      .sort((a, b) => a.sc - b.sc || playerProminenceCompare(a.e.p, b.e.p)).slice(0, 6);
     const ts = searchIdx.tournaments.map((e) => ({ e, sc: score(e.s) })).filter((x) => x.sc >= 0)
       .sort((a, b) => a.sc - b.sc || (a.e.t.date < b.e.t.date ? 1 : -1)).slice(0, 5);
     let s = '';
     if (ps.length) {
       s += '<div class="sr-head">Players</div>' + ps.map(({ e }) => {
         const a = TBC.agg.get(e.p.id);
-        const alias = e.p.display.toLowerCase() !== e.p.username.toLowerCase() ? e.p.display : '';
-        const currentNames = (e.p.username + ' ' + e.p.display).toLowerCase();
+        const rbxDiff = e.p.robloxUsername && e.p.robloxUsername.toLowerCase() !== e.p.username.toLowerCase() ? e.p.robloxUsername : '';
+        const alias = e.p.display.toLowerCase() !== e.p.username.toLowerCase() && e.p.display.toLowerCase() !== (rbxDiff || '').toLowerCase() ? e.p.display : '';
+        const currentNames = (e.p.username + ' ' + (rbxDiff || '') + ' ' + e.p.display).toLowerCase();
         const entryMatch = !currentNames.includes(q) ? matchingEntryName(e.p.id, q) : null;
+        const subBits = [
+          a ? a.entries.length + (a.entries.length === 1 ? ' entry' : ' entries') + (a.wins.length ? ' · 🏆 ' + a.wins.length : '') : '',
+          rbxDiff ? 'Roblox: <span translate="no">' + esc(rbxDiff) + '</span>' : '',
+          entryMatch ? 'entered as <span translate="no">' + esc(entryMatch) + '</span>' : '',
+          alias ? '<span translate="no">' + esc(alias) + '</span>' : '',
+        ].filter(Boolean);
         return '<a class="search-player" href="' + playerHref(e.p.id) + '">' + avatarHtml(e.p.id) +
           '<span><strong translate="no">' + esc(e.p.username) + '</strong><span class="sr-sub">' +
-          (entryMatch ? 'entered as <span translate="no">' + esc(entryMatch) + '</span> · ' : '') +
-          (alias ? '<span translate="no">' + esc(alias) + '</span> · ' : '') +
-          (a ? a.entries.length + ' entries' + (a.wins.length ? ' · 🏆 ' + a.wins.length : '') : '') + '</span></span></a>';
+          subBits.join(' · ') + '</span></span></a>';
       }).join('');
     }
     if (ts.length) {
@@ -3407,6 +3001,14 @@
   document.addEventListener('click', (e) => {
     if (!e.target.closest('.searchbox')) closeSearch();
   });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable) return;
+    e.preventDefault();
+    $search.focus();
+    $search.select();
+  });
 
   /* ================= theme ================= */
 
@@ -3463,6 +3065,18 @@
       if (uid == null || !TBC.players.has(uid)) return viewNotFound();
       replaceLegacyHash(legacyHash, playerHref(uid));
       return viewPlayer(uid);
+    }
+    if (seg[0] === 'rankings') {
+      const sub = seg[1] || '';
+      if (!sub) {
+        replaceLegacyHash(legacyHash, SITE_ROOT + 'rankings/');
+        return viewRankings('current');
+      }
+      if (sub === 'peak' || sub === 'wins' || sub === 'tbc2-wins' || (/^\d{4}$/.test(sub) && ARCHIVE_YEARS.includes(Number(sub)))) {
+        replaceLegacyHash(legacyHash, SITE_ROOT + 'rankings/' + sub + '/');
+        return viewRankings(sub);
+      }
+      return viewNotFound();
     }
     if (seg[0] === 'players' || seg[0] === 'leaderboards') {
       replaceLegacyHash(legacyHash, SITE_ROOT + 'players/');

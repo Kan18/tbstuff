@@ -26,6 +26,9 @@ from the database's `match_pov_videos` table. The rebuild refreshes every Roblox
 avatar because Roblox's CDN URLs expire. Run
 `python3 rebuild_tournaments.py --help` for source and avatar options.
 
+The site imports prediction and rating CSVs directly; the rebuild does not run
+the prediction models or require their numerical Python dependencies.
+
 The database copy and generated site are ignored by Git. The compact JavaScript
 data files are the committed source used to publish the archive.
 

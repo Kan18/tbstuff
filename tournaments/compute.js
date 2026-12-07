@@ -7,8 +7,15 @@
   /* ---------- players ---------- */
   const players = new Map();
   const playersByRoute = new Map();
-  for (const [id, username, display, avatar, route] of D.players) {
-    const player = { id, username, display: display || username, avatar, route: route || String(id) };
+  for (const [id, username, display, avatar, route, robloxUsername] of D.players) {
+    const player = {
+      id,
+      username,
+      display: display || username,
+      avatar,
+      route: route || String(id),
+      robloxUsername: robloxUsername || username,
+    };
     players.set(id, player);
     playersByRoute.set(player.route, player);
   }
@@ -19,24 +26,6 @@
   }));
 
   /* ---------- tournaments ---------- */
-  // These entered aliases credit whyuoj in archive records only. Ratings retain
-  // the source identities, and scoped aliases leave other appearances alone.
-  const recordAliases = [
-    { name: 'whyuojaltaccount', sourceUid: 131794481 },
-    { name: 'sernik23_3621', sourceUid: 686899222 },
-    { name: 'deathsized08', sourceUid: 1221122948, tournamentUrl: 'https://challonge.com/ho5pp65r' },
-    { name: 'sammy2468135', sourceUid: 260115917, tournamentUrl: 'https://challonge.com/dnab96i' },
-  ];
-
-  function recordIdentity(uid, enteredName, tournamentUrl) {
-    const username = (enteredName || '').trim().match(/^[a-z0-9_]+/i)?.[0].toLowerCase();
-    const alias = recordAliases.find((item) => item.name === username && item.sourceUid === uid &&
-      (!item.tournamentUrl || item.tournamentUrl === tournamentUrl));
-    return alias ? 706083417 : uid;
-  }
-
-  const ratingGroups = new Map();
-
   function computeTournamentStats(t) {
     const bracketMatches = t.matches.filter((m) => !m.isGroup);
     const progressionMatches = bracketMatches.length ? bracketMatches : t.matches;
@@ -147,27 +136,14 @@
   }
 
   const tournaments = D.tournaments.map((raw, ti) => {
-    const parts = raw.parts.map(([seed, name, members, rawMembers], pi) => {
-      const enteredMembers = rawMembers || [];
-      const recordMembers = members.map((uid) => {
-        const entered = enteredMembers.find((member) => member[1] === uid);
-        return recordIdentity(uid, entered ? entered[0] : name, raw.url);
-      });
-      const ratingUids = members.filter((uid) => players.has(uid));
-      for (const uid of ratingUids) {
-        if (!ratingGroups.has(uid)) ratingGroups.set(uid, new Set());
-        ratingGroups.get(uid).add(raw.g);
-      }
-      return {
-        pi, seed, name, members: recordMembers,
-        rawMembers: enteredMembers.map(([enteredName, uid]) => [enteredName, recordIdentity(uid, enteredName, raw.url)]),
-        ratingUids,
-        // Unresolved people have stable IDs; ignored placeholders stay display-only.
-        uids: recordMembers.filter((uid) => players.has(uid)),
-        w: 0, l: 0, gw: 0, gl: 0,
-        progress: 0, placement: null, tied: false, isWinner: false,
-      };
-    });
+    const parts = raw.parts.map(([seed, name, members, rawMembers], pi) => ({
+      pi, seed, name, members, rawMembers: rawMembers || [],
+      // Resolved and unresolved identities come directly from the database.
+      // Ignored placeholders remain display-only.
+      uids: members.filter((uid) => players.has(uid)),
+      w: 0, l: 0, gw: 0, gl: 0,
+      progress: 0, placement: null, tied: false, isWinner: false,
+    }));
     const matches = raw.matches.map(([ident, round, p1, p2, w, s1, s2, pr1, pr2, st, key, isGroup, groupName]) => ({
       ident, round, p1, p2, w,
       l: w >= 0 ? (w === p1 ? p2 : p1) : -1,
@@ -233,9 +209,6 @@
     // entries/results are appended in chronological order.
     for (const t of list) {
       for (const p of t.parts) {
-        // Keep source accounts accessible for their ratings even when every
-        // archive appearance is credited to an alias's main profile.
-        for (const uid of p.ratingUids) getAgg(uid);
         const uidSet = new Set(p.uids);
         for (const uid of uidSet) {
           const a = getAgg(uid);
@@ -382,6 +355,7 @@
   function placementLabel(t, p) {
     if (p.placement == null) return '';
     if (p.isWinner) return 'Winner';
+    if (p.placement === 1) return (p.tied ? 'T-' : '') + ordinal(p.placement);
     if (t.type === 'RR' && p.placement === 2 && !p.tied) return 'Runner-up';
     if (t.finalists.has(p.pi)) return 'Finalist';
     if (t.hasGroups) return 'Group stage';
@@ -465,9 +439,54 @@
     return { positions, slots: Math.max(slot, 1) };
   }
 
+  function compareRatioDesc(xNumerator, xDenominator, yNumerator, yDenominator) {
+    if (!xDenominator && !yDenominator) return 0;
+    if (!xDenominator) return 1;
+    if (!yDenominator) return -1;
+    return yNumerator * xDenominator - xNumerator * yDenominator;
+  }
+
+  function comparePlayersDefault(x, y, oneVOneAggregates) {
+    let difference = y.wins.length - x.wins.length;
+    if (difference) return difference;
+
+    if (x.wins.length) {
+      difference = y.finals - x.finals;
+      if (difference) return difference;
+      difference = compareRatioDesc(x.finalWins, x.finals, y.finalWins, y.finals);
+      if (difference) return difference;
+      difference = y.topFour - x.topFour;
+      if (difference) return difference;
+      difference = compareRatioDesc(x.topFour, x.entries.length, y.topFour, y.entries.length);
+      if (difference) return difference;
+      const x1v1 = oneVOneAggregates?.get(x.uid);
+      const y1v1 = oneVOneAggregates?.get(y.uid);
+      difference = compareRatioDesc(
+        x1v1?.mw || 0, x1v1?.matches || 0, y1v1?.mw || 0, y1v1?.matches || 0);
+      if (difference) return difference;
+      difference = x.entries.length - y.entries.length;
+      if (difference) return difference;
+    } else {
+      difference = x.bestPlacement - y.bestPlacement;
+      if (difference) return difference;
+      difference = y.finals - x.finals;
+      if (difference) return difference;
+      difference = y.topFour - x.topFour;
+      if (difference) return difference;
+      difference = compareRatioDesc(x.mw, x.matches, y.mw, y.matches);
+      if (difference) return difference;
+      difference = x.entries.length - y.entries.length;
+      if (difference) return difference;
+    }
+
+    const xName = players.get(x.uid)?.username || String(x.uid);
+    const yName = players.get(y.uid)?.username || String(y.uid);
+    return xName.localeCompare(yName, undefined, { sensitivity: 'base' });
+  }
+
   window.TBC = {
     players, playersByRoute, groups, groupsByDate, tournaments, bySlug,
-    agg, aggregatesFor, ratingGroups,
+    agg, aggregatesFor, buildAggregates, comparePlayersDefault,
     totalMatches, totalEntries,
     ordinal, placementLabel, roundName,
     TYPE_NAMES, bracketTreeLayout,
