@@ -876,14 +876,16 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: 14px; }
   overflow: hidden;
   cursor: pointer;
 }
-.vg-thumb img {
+.vg-thumb .video-thumb-img,
+.video-thumb-media .video-thumb-img {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  background-size: cover;
+  background-position: center;
   transition: transform 180ms ease;
 }
-.vg-thumb:hover img { transform: scale(1.03); }
+.vg-thumb:hover .video-thumb-img { transform: scale(1.03); }
 .vg-thumb:hover .video-thumb-play {
   background: #ef4444;
   transform: translate(-50%, -50%) scale(1.08);
@@ -1218,14 +1220,7 @@ table.tbl { border-collapse: collapse; width: 100%; font-size: 14px; }
   background: #000;
   overflow: hidden;
 }
-.video-thumb-media img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transition: transform 180ms ease;
-}
-.video-thumb-card:hover .video-thumb-media img { transform: scale(1.03); }
+.video-thumb-card:hover .video-thumb-media .video-thumb-img { transform: scale(1.03); }
 .video-thumb-play {
   position: absolute;
   left: 50%;

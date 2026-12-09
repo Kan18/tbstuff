@@ -271,6 +271,17 @@ function pageShell({
     `<a href="${href}" data-nav="${key}"${active === key ? ' class="active"' : ''}>${label}</a>`
   ).join('');
 
+  const robotsContent = robots ? `${robots}, noimageindex` : 'noimageindex';
+  const websiteLd = canonicalPath === SITE_ROOT
+    ? `\n<script type="application/ld+json">${JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'WebSite',
+      name: 'Tower Battles Tournament Archive',
+      alternateName: ['TBC Archive', 'tbstuff'],
+      url: SITE_URL,
+    })}</script>`
+    : '';
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -278,13 +289,16 @@ function pageShell({
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="google-site-verification" content="${VERIFICATION}">
 <title>${esc(fullTitle)}</title>
-<meta name="description" content="${esc(description)}">${robots ? `\n<meta name="robots" content="${esc(robots)}">` : ''}
+<meta name="description" content="${esc(description)}">
+<meta name="robots" content="${esc(robotsContent)}">
 <link rel="canonical" href="${esc(canonical)}">
+<meta property="og:site_name" content="Tower Battles Tournament Archive">
 <meta property="og:title" content="${esc(fullTitle)}">
 <meta property="og:description" content="${esc(description)}">
 <meta property="og:type" content="website">
 <meta property="og:url" content="${esc(canonical)}">
-<link rel="icon" type="image/png" href="${SITE_ROOT}icon.png">
+<link rel="icon" type="image/png" sizes="240x240" href="${SITE_ROOT}icon.png">
+<link rel="apple-touch-icon" href="${SITE_ROOT}icon.png">${websiteLd}
 <link rel="stylesheet" href="${SITE_ROOT}style.css">
 <script>
 (function () {
@@ -502,7 +516,7 @@ function homeContent() {
     <div class="home-videos-head"><span class="home-videos-kicker">Recent finals videos</span><a href="${SITE_ROOT}videos/">All ${totalVideos} videos →</a></div>
     <div class="home-videos-grid">${featuredVideos.map((v) =>
       `<a class="video-thumb-card" href="${esc(v.url)}" target="_blank" rel="noopener">` +
-      `<div class="video-thumb-media"><img src="https://i.ytimg.com/vi/${esc(v.ytId)}/mqdefault.jpg" alt="${esc(`${v.group.title} final`)}" loading="eager">` +
+      `<div class="video-thumb-media"><span class="video-thumb-img" style="background-image:url('https://i.ytimg.com/vi/${esc(v.ytId)}/mqdefault.jpg')" aria-hidden="true"></span>` +
       `<span class="video-thumb-tag">${esc(v.chip)}</span><span class="video-thumb-play" aria-hidden="true">▶</span></div>` +
       `<div class="video-thumb-body"><div class="video-thumb-title">${esc(v.group.title)}</div><div class="video-thumb-sub">${esc(v.matchup)}</div></div></a>`
     ).join('')}</div>
@@ -1103,8 +1117,8 @@ function videosContent() {
       ? `<div class="vg-opp"><span class="mut">vs.</span>${oppPi === match.w ? '<span class="eb-cup">🏆</span>' : ''}${entryHtml(tournament.parts[oppPi])}</div>`
       : '';
     const thumbHtml = ytId
-      ? `<a class="vg-thumb" href="${esc(url)}" target="_blank" rel="noopener noreferrer">` +
-        `<img src="https://i.ytimg.com/vi/${esc(ytId)}/mqdefault.jpg" alt="${esc(`${group.title} ${round}`)}" loading="lazy">` +
+      ? `<a class="vg-thumb" href="${esc(url)}" target="_blank" rel="noopener noreferrer" aria-label="Watch ${esc(`${group.title} ${round}`)}">` +
+        `<span class="video-thumb-img" style="background-image:url('https://i.ytimg.com/vi/${esc(ytId)}/mqdefault.jpg')" aria-hidden="true"></span>` +
         `<span class="video-thumb-tag">${esc(chip)}</span>` +
         `<span class="video-thumb-povs">${esc(roleTag)}</span>` +
         `<span class="video-thumb-play" aria-hidden="true">▶</span></a>`

@@ -966,7 +966,7 @@
         'data-video-tournament="' + esc(v.t.slug) + '" data-video-match="' + v.m.key + '" data-video-side="' + v.side + '" ' +
         'aria-label="Watch ' + esc(v.g.title + ' ' + v.chip + ' final: ' + v.matchup) + '">' +
         '<div class="video-thumb-media">' +
-        '<img src="https://i.ytimg.com/vi/' + esc(v.ytId) + '/mqdefault.jpg" alt="' + esc(v.g.title + ' final') + '" loading="eager">' +
+        '<span class="video-thumb-img" style="background-image:url(\'https://i.ytimg.com/vi/' + esc(v.ytId) + '/mqdefault.jpg\')" aria-hidden="true"></span>' +
         '<span class="video-thumb-tag">' + esc(v.chip) + '</span>' +
         '<span class="video-thumb-play" aria-hidden="true">▶</span>' +
         '</div>' +
@@ -2832,7 +2832,7 @@
       ? '<button class="vg-thumb" type="button" data-video-open ' +
         'data-video-tournament="' + esc(t.slug) + '" data-video-match="' + m.key + '" data-video-side="' + side + '" ' +
         'aria-label="Play ' + esc(g.title + ' ' + chip + ' ' + round) + ' POV">' +
-        '<img src="https://i.ytimg.com/vi/' + esc(yt.id) + '/mqdefault.jpg" alt="' + esc(g.title + ' ' + round) + '" loading="lazy">' +
+        '<span class="video-thumb-img" style="background-image:url(\'https://i.ytimg.com/vi/' + esc(yt.id) + '/mqdefault.jpg\')" aria-hidden="true"></span>' +
         '<span class="video-thumb-tag">' + esc(chip) + '</span>' +
         '<span class="video-thumb-povs">' + esc(roleTag) + '</span>' +
         '<span class="video-thumb-play" aria-hidden="true">▶</span>' +
