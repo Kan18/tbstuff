@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mystery Giftstorm 2v2 — Tower Battles</title>
+<meta name="description" content="Mystery Giftstorm 2v2 loadout builder for Tower Battles.">
+<style>
+:root {
+  color-scheme:dark;
+  --bg:#0d1118; --panel:#161d29; --card:#1e2838; --line:#2d394c;
+  --ink:#eff3fa; --muted:#a1aec1; --gold:#efbd56; --blue:#80b9ff; --ok:#84dea9;
+}
+* { box-sizing:border-box }
+body {
+  margin:0; background:var(--bg); color:var(--ink);
+  font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+main { max-width:1100px; margin:auto; padding:30px 20px 48px }
+h1,h2,h3 { margin:0 }
+h1 { font-size:1.85rem; letter-spacing:-.035em; line-height:1.2 }
+h1 span { color:var(--gold) }
+h2 { font-size:1.08rem; letter-spacing:-.01em }
+header,.bar { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+header { justify-content:space-between; margin-bottom:8px }
+small { color:var(--muted) }
+button,select {
+  font:inherit; color:inherit; background:var(--card); border:1px solid var(--line);
+  border-radius:8px; padding:8px 11px; font-size:.88rem; font-weight:550; cursor:pointer;
+}
+button { display:inline-flex; align-items:center; justify-content:center; gap:7px }
+button:hover:enabled,select:hover { border-color:var(--muted); background:#253145 }
+button:active:enabled { transform:translateY(1px) }
+:focus-visible { outline:2px solid var(--ink); outline-offset:2px }
+button:disabled { cursor:default; opacity:.48 }
+svg { width:17px; height:17px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+.symbols { position:absolute; width:0; height:0 }
+.bar { font-size:.9rem; font-weight:600 }
+.bar select { min-width:160px }
+#reset { color:var(--muted) }
+
+.players { display:grid; grid-template-columns:1fr 1fr; gap:14px; background:var(--bg); padding:8px 0 }
+.p1 { --player:var(--gold) }
+.p2 { --player:var(--blue) }
+.player { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 12px 12px }
+.player h2 { display:flex; align-items:center; justify-content:space-between; font-size:1rem; color:var(--player); margin-bottom:9px }
+.player small { font-size:.8rem; font-weight:500 }
+.player small.full { color:var(--ok) }
+.slots { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px }
+.slot {
+  display:flex; flex-direction:column; justify-content:center; align-items:center; position:relative;
+  min-height:92px; gap:5px; padding:7px 2px; line-height:1.12; border-radius:8px; background:var(--card);
+  border:1px solid var(--line); font-size:.79rem; font-weight:600; text-align:center;
+}
+.slot img { width:34px; height:34px }
+button.slot { gap:3px; padding:4px 2px; border-bottom-color:var(--color) }
+.slot small { color:var(--color); font-size:.7rem }
+.slot svg,.remove { position:absolute; top:5px; right:7px; color:var(--muted); width:13px; height:13px; font-size:1.1rem }
+.slot.empty { color:var(--muted); border:1px dashed #425069; background:#0b111b55; font-weight:500 }
+.slot.empty svg { position:static; width:24px; height:24px; color:#79889f }
+.slot:hover:enabled { border-color:#fc9097 }
+.slot:hover .remove { color:#fc9097 }
+
+.gifts { display:grid; gap:6px; margin-top:6px }
+.gift {
+  display:grid; grid-template-columns:minmax(0,1fr) 124px minmax(0,1fr); align-items:stretch;
+  background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:6px;
+}
+.gift h3 {
+  display:flex; justify-content:center; align-items:center; gap:7px; color:var(--color);
+  font-size:.9rem; text-align:center; flex-wrap:wrap; align-content:center;
+}
+.gift h3 svg { width:19px; height:19px }
+.side { display:flex; align-items:stretch; position:relative; min-width:0 }
+.side::before { display:none; content:attr(data-player); color:var(--player); font-weight:700 }
+.options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; flex:1; min-width:0 }
+.tower {
+  scroll-margin-top:190px;
+  justify-content:flex-start; text-align:left; font-size:.84rem; line-height:1.1; padding:5px 8px;
+  gap:7px; min-height:44px; border-radius:6px; overflow-wrap:anywhere;
+}
+.tower img { width:31px; height:31px; flex:none }
+.tower:hover:enabled { border-color:var(--player) }
+.tower[aria-pressed="true"],.tower[aria-pressed="true"]:hover {
+  color:var(--player); border-color:var(--player); background:color-mix(in srgb,var(--player) 12%,var(--bg));
+}
+.claim {
+  position:absolute; inset:0; align-items:center; justify-content:center; gap:6px;
+  font-size:.84rem; color:var(--muted); text-align:center;
+}
+.claim:not([hidden]) { display:flex }
+.claim:not([hidden]) + .options { visibility:hidden }
+.claim svg { width:15px; height:15px }
+.banned { border-color:#734248 }
+.banned h3::after { content:"Banned"; color:#ff9292; font-size:.74rem; width:100%; line-height:1 }
+.banned .options { filter:grayscale(1) }
+.rainbow {
+  margin-top:8px; position:relative; isolation:isolate; border:none; padding:12px;
+  background:linear-gradient(120deg,#f18484,#efc265,#65c69b,#709fed,#bd94fb);
+}
+.rainbow::before { content:""; position:absolute; inset:1px; z-index:-1; border-radius:9px; background:var(--panel) }
+.rainbow .options { grid-template-columns:repeat(4,minmax(0,1fr)) }
+.rainbow .tower { flex-direction:column; justify-content:center; text-align:center; padding:5px 1px; font-size:.8rem }
+.rainbow .tower:disabled { text-decoration:line-through }
+.rainbow h3 { flex-direction:column; gap:2px }
+@media(min-height:620px) {
+  .players { position:sticky; top:0; z-index:1 }
+}
+@media(max-width:1060px) {
+  .players { gap:8px }
+  .player { padding:8px }
+  .slots { gap:4px }
+  .slot { font-size:.74rem }
+  .gift { grid-template-columns:minmax(0,1fr) 100px minmax(0,1fr) }
+  .gift h3 { gap:4px; font-size:.82rem }
+  .tower { flex-direction:column; justify-content:center; text-align:center; font-size:.79rem; gap:4px; padding:5px 1px }
+}
+@media(max-width:740px) {
+  main { padding:20px 12px 32px }
+  h1 { font-size:1.55rem }
+  .bar { width:100%; gap:6px }
+  .bar select { flex:1; min-width:145px }
+  .bar button { padding:8px }
+  .players { grid-template-columns:1fr; padding:6px 0; gap:5px }
+  .player { display:grid; grid-template-columns:65px 1fr; align-items:center; padding:5px; gap:4px }
+  .player h2 { flex-direction:column; font-size:.86rem; gap:3px; margin:0 }
+  .player small { font-size:.72rem }
+  .slot { min-height:74px; font-size:.66rem; gap:3px; padding:3px 0; overflow-wrap:anywhere }
+  .slot img { width:29px; height:29px }
+  button.slot { padding:2px 0; gap:1px }
+  .slot small { font-size:.6rem }
+  .slot svg,.remove { right:2px; top:1px }
+  .gift { grid-template-columns:1fr; gap:5px; padding:7px }
+  .gift h3 { grid-row:1; justify-content:flex-start; margin:1px 2px 3px; font-size:.9rem; gap:6px }
+  .banned h3::after { width:auto; margin-left:auto }
+  .side::before { display:flex; align-items:center; width:29px; font-size:.8rem }
+  .tower { font-size:.76rem; min-height:58px }
+  .tower img { width:27px; height:27px }
+  .claim { left:29px; font-size:.77rem }
+  .rainbow h3 { flex-direction:row }
+  .rainbow .tower { font-size:.72rem }
+}
+@media(max-width:500px) {
+  .bar select { flex-basis:calc(100% - 95px) }
+  .bar button { flex:1 }
+}
+@media(max-width:380px) {
+  .bar button { font-size:.78rem; gap:4px; padding:7px 3px }
+  .bar svg { width:14px }
+  .player { grid-template-columns:54px 1fr }
+  .player h2 { font-size:.78rem }
+  .player small,.slot { font-size:.61rem }
+  .tower,.rainbow .tower { font-size:.68rem }
+}
+</style>
+</head>
+<body>
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <symbol id="gift" viewBox="0 0 24 24">
+      <rect x="2" y="8" width="20" height="5" rx="1.5"/>
+      <path d="M4 13v7q0 2 2 2h12q2 0 2-2v-7M12 8v14M12 8C11 1 5 0 5 5q0 3 7 3ZM12 8C13 1 19 0 19 5q0 3-7 3Z"/>
+    </symbol>
+    <symbol id="dice" viewBox="0 0 24 24">
+      <rect x="3" y="3" width="18" height="18" rx="4"/>
+      <path stroke-width="3" d="M8 8h0m8 0h0m-4 4h0m-4 4h0m8 0h0"/>
+    </symbol>
+    <symbol id="lock" viewBox="0 0 24 24">
+      <rect x="4" y="10" width="16" height="12" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3"/>
+    </symbol>
+  </defs>
+</svg>
+<main>
+  <header>
+    <h1>Mystery Giftstorm <span>2v2</span></h1>
+    <div class="bar">
+      <label for="ban">Banned gift</label>
+      <select id="ban"><option value="">None (Round 1)</option></select>
+      <button id="roll-ban"><svg aria-hidden="true"><use href="#dice"/></svg>Roll ban</button>
+      <button id="reset">Reset picks</button>
+    </div>
+  </header>
+  <div class="players"></div>
+  <div class="gifts"></div>
+</main>
+<script>
+const gifts = [
+  { name:"Red",    color:"#ff858b", towers:["Shotgunner", "Marksman", "Graveyard"] },
+  { name:"Blue",   color:"#7ab7ff", towers:["Cryo-Gunner", "Mortar", "Railgunner"] },
+  { name:"Yellow", color:"#f9db6c", towers:["Fragger", "Plasma Trooper", "Commander"] },
+  { name:"Orange", color:"#ffac6e", towers:["Golden Scout", "Scout", "DJ"] },
+  { name:"Green",  color:"#79dca3", towers:["Commando", "Patrol", "Soldier"] },
+  { name:"Purple", color:"#c29aff", towers:["Aviator", "Flamethrower", "Tweeter"] },
+  { name:"White",  color:"#edf2fb", towers:["Enforcer", "Mercenary", "Tuber"] },
+];
+const rainbow = { name:"Rainbow", color:"#edf2fb", towers:["Zed", "Barracks", "Golden Commando", "Phaser"] };
+const pool = [...gifts, rainbow];
+const $ = selector => document.querySelector(selector);
+const slug = name => name.toLowerCase().replace(/ /g, "-");
+const towersById = new Map();
+for (const gift of pool) {
+  for (const tower of gift.towers) towersById.set(slug(tower), {gift, tower});
+}
+const image = name => {
+  const path = name === "Plasma Trooper" ? "" : "../slotting/icons/";
+  return `<img src="${path}${name.replace(/[ -]/g, "_")}.png" alt="">`;
+};
+const giftIcon = '<svg aria-hidden="true"><use href="#gift"/></svg>';
+
+// Each player's map holds at most two colored gifts and one Rainbow pick.
+const picks = [new Map(), new Map()];
+let banned = null;
+
+function slots(player) {
+  const colored = [...player.keys()].filter(gift => gift !== rainbow);
+  return ["Farm", player.get(colored[0]), player.get(colored[1]), player.get(rainbow)];
+}
+
+function canPick(p, gift, tower) {
+  const other = picks[1 - p];
+  if (gift === rainbow) return other.get(gift) !== tower;
+  if (gift === banned || other.has(gift)) return false;
+  return picks[p].has(gift) || picks[p].size - Number(picks[p].has(rainbow)) < 2;
+}
+
+function toggle(p, gift, tower) {
+  if (!canPick(p, gift, tower)) return;
+  const player = picks[p];
+  if (player.get(gift) === tower) player.delete(gift);
+  else player.set(gift, tower);
+  update();
+}
+
+function resetPicks() {
+  for (const player of picks) player.clear();
+}
+
+function setBan(gift) {
+  banned = gift;
+  for (const player of picks) player.delete(gift);
+  update();
+}
+
+function loadoutUrl() {
+  const url = new URL(location.href);
+  url.search = url.hash = "";
+  if (banned) url.searchParams.set("ban", slug(banned.name));
+  picks.forEach((player, p) => {
+    if (player.size) url.searchParams.set("p" + (p + 1), slots(player).slice(1).filter(Boolean).map(slug).join("."));
+  });
+  return url.href;
+}
+
+function loadFromUrl() {
+  const params = new URLSearchParams(location.search);
+  banned = gifts.find(gift => slug(gift.name) === params.get("ban")) || null;
+  resetPicks();
+  picks.forEach((player, p) => {
+    for (const id of (params.get("p" + (p + 1)) || "").split(".")) {
+      const pick = towersById.get(id);
+      if (!pick || player.has(pick.gift)) continue;
+      if (canPick(p, pick.gift, pick.tower)) player.set(pick.gift, pick.tower);
+    }
+  });
+  render();
+}
+
+function update() {
+  if (location.protocol !== "file:") history.replaceState(null, "", loadoutUrl());
+  render();
+}
+
+function buildPlayer(p) {
+  const panel = document.createElement("section");
+  panel.className = `player p${p + 1}`;
+  panel.innerHTML = `<h2>Player ${p + 1}<small></small></h2><div class="slots"></div>`;
+  $(".players").append(panel);
+  return panel;
+}
+
+function renderPlayer(panel, p) {
+  const player = picks[p];
+  const count = panel.querySelector("small");
+  count.classList.toggle("full", player.size === 3);
+  count.textContent = player.size === 3 ? "4/4 · Ready" : `${player.size + 1}/4 slots`;
+  const row = panel.querySelector(".slots");
+  row.replaceChildren();
+  slots(player).forEach((tower, i) => {
+    const removable = tower && i !== 0;
+    const el = document.createElement(removable ? "button" : "div");
+    el.className = "slot";
+    if (!tower) {
+      el.classList.add("empty");
+      el.innerHTML = giftIcon + (i === 3 ? "Rainbow" : `Gift ${i}`);
+    } else if (removable) {
+      const {gift} = towersById.get(slug(tower));
+      const label = tower.replace(/^(Flame|Rail|Shot|Grave|Comman|Merce)/, "$1<wbr>");
+      el.style.setProperty("--color", gift.color);
+      el.innerHTML = image(tower) + `<span>${label}</span><small>${gift.name}</small><span class="remove" aria-hidden="true">×</span>`;
+      el.setAttribute("aria-label", `Remove ${tower} (${gift.name} Gift) from Player ${p + 1}`);
+      el.onclick = event => {
+        player.delete(gift);
+        update();
+        if (event.detail === 0) $(`#p${p + 1}-${slug(tower)}`).focus();
+      };
+    } else {
+      el.innerHTML = image(tower) + 'Farm<svg aria-label="Required"><use href="#lock"/></svg>';
+    }
+    row.append(el);
+  });
+}
+
+function buildGift(gift) {
+  const card = document.createElement("section");
+  const shared = gift === rainbow;
+  card.className = shared ? "gift rainbow" : "gift";
+  card.style.setProperty("--color", gift.color);
+  card.innerHTML = `<h3>${giftIcon}${gift.name} Gift</h3>`;
+
+  for (const p of [0, 1]) {
+    const side = document.createElement("div");
+    side.className = `side p${p + 1}`;
+    side.dataset.player = "P" + (p + 1);
+    side.innerHTML = '<div class="claim" hidden><svg aria-hidden="true"><use href="#lock"/></svg><span></span></div><div class="options"></div>';
+    for (const tower of gift.towers) {
+      const button = document.createElement("button");
+      button.className = "tower";
+      button.id = `p${p + 1}-${slug(tower)}`;
+      button.innerHTML = image(tower) + tower;
+      button.setAttribute("aria-label", `Player ${p + 1}, ${gift.name} Gift, ${tower}`);
+      button.onclick = () => toggle(p, gift, tower);
+      side.querySelector(".options").append(button);
+    }
+    if (p === 0) card.prepend(side);
+    else card.append(side);
+  }
+  $(".gifts").append(card);
+  return card;
+}
+
+function renderGift(card, index) {
+  const gift = pool[index];
+  card.classList.toggle("banned", gift === banned);
+  card.querySelectorAll(".side").forEach((side, p) => {
+    const other = picks[1 - p].get(gift);
+    const claim = side.querySelector(".claim");
+    claim.hidden = gift === rainbow || !other;
+    if (!claim.hidden) claim.querySelector("span").textContent = `P${2 - p} · ${other}`;
+
+    side.querySelectorAll(".tower").forEach((button, i) => {
+      const tower = gift.towers[i];
+      button.disabled = !canPick(p, gift, tower);
+      button.setAttribute("aria-pressed", picks[p].get(gift) === tower);
+      button.title = !button.disabled ? "" : gift === banned ? "Banned this round" :
+        other ? `P${2 - p} · ${other}` : "Both gifts filled";
+    });
+  });
+}
+
+function render() {
+  $("#ban").value = banned ? banned.name : "";
+  $("#reset").disabled = picks.every(player => !player.size);
+  panels.forEach(renderPlayer);
+  cards.forEach(renderGift);
+}
+
+const panels = picks.map((_, p) => buildPlayer(p));
+const cards = pool.map(buildGift);
+for (const gift of gifts) $("#ban").add(new Option(gift.name + " Gift", gift.name));
+$("#ban").onchange = event => setBan(gifts.find(gift => gift.name === event.target.value) || null);
+$("#roll-ban").onclick = () => setBan(gifts[Math.floor(Math.random() * gifts.length)]);
+$("#reset").onclick = () => { resetPicks(); update(); };
+window.addEventListener("popstate", loadFromUrl);
+loadFromUrl();
+</script>
+</body>
+</html>

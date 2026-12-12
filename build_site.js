@@ -1168,6 +1168,7 @@ function repoLandingPage() {
       <li><a href="/tbstuff/farmer/">Farm Optimizer</a></li>
       <li><a href="/tbstuff/slotting/">Slotting the Slots</a></li>
       <li><a href="/tbstuff/half/">Half Measures 1v1 Roller</a></li>
+      <li><a href="/tbstuff/gifts/">Mystery Giftstorm 2v2</a></li>
     </ul>
   </div>
 </main>
@@ -1192,7 +1193,7 @@ function copyPublishedSources() {
   fs.mkdirSync(TOURNAMENT_OUTPUT, { recursive: true });
   fs.writeFileSync(path.join(OUTPUT, '.nojekyll'), '');
 
-  for (const directory of ['farmer', 'half', 'phaser', 'slotting']) {
+  for (const directory of ['farmer', 'gifts', 'half', 'phaser', 'slotting']) {
     const source = path.join(ROOT, directory);
     if (fs.existsSync(source)) fs.cpSync(source, path.join(OUTPUT, directory), { recursive: true });
   }
