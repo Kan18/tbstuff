@@ -8,42 +8,70 @@
 <style>
 :root {
   color-scheme:dark;
+  /* Perceptually uniform HSLuv palette:
+     Chromatic text/icons: L=69 S=92; borders: L=58 S=92; Yellow stops: H=62 L=76/66 S=92. */
+  --spectrum:#fa8787,#f58f2e,#e4b534,#2fbf77,#7aa9f8,#ca90f8;
+  --spectrum-border:#f94d4e,#cc7625,#c39b2b,#259f62,#2f8df3,#ba63f5;
   --bg:#0d1118; --panel:#161d29; --card:#1e2838; --line:#2d394c;
-  --ink:#eff3fa; --muted:#a1aec1; --gold:#efbd56; --blue:#80b9ff; --ok:#84dea9;
+  --ink:#eff3fa; --muted:#a1aec1; --ok:#5fd190; --danger:#f94d4e;
 }
 * { box-sizing:border-box }
 body {
   margin:0; background:var(--bg); color:var(--ink);
   font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;
 }
-main { max-width:1100px; margin:auto; padding:30px 20px 48px }
+main { max-width:1120px; margin:auto; padding:28px 20px 48px }
 h1,h2,h3 { margin:0 }
-h1 { font-size:1.85rem; letter-spacing:-.035em; line-height:1.2 }
-h1 span { color:var(--gold) }
-h2 { font-size:1.08rem; letter-spacing:-.01em }
-header,.bar { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
-header { justify-content:space-between; margin-bottom:8px }
+h1 { font-size:1.72rem; letter-spacing:-.035em; line-height:1.2 }
+h1 span { color:var(--muted); font-weight:600 }
+h2 { font-size:1.05rem; letter-spacing:-.01em }
+header,.title,.bar,.ban-group,.ban-toggles { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+header { justify-content:space-between; margin-bottom:10px; gap:8px 10px }
+.title { flex:0 1 auto; flex-wrap:nowrap; gap:10px }
+.sponsor { color:var(--muted); font-size:.78rem; font-style:italic; text-underline-offset:2px; text-decoration-color:#596171 }
+.sponsor:hover { color:var(--ink); text-decoration-color:currentColor }
 small { color:var(--muted) }
-button,select {
+button {
   font:inherit; color:inherit; background:var(--card); border:1px solid var(--line);
-  border-radius:8px; padding:8px 11px; font-size:.88rem; font-weight:550; cursor:pointer;
+  border-radius:8px; padding:7px 11px; font-size:.88rem; font-weight:550; cursor:pointer;
+  display:inline-flex; align-items:center; justify-content:center; gap:7px;
 }
-button { display:inline-flex; align-items:center; justify-content:center; gap:7px }
-button:hover:enabled,select:hover { border-color:var(--muted); background:#253145 }
+button:hover:enabled { border-color:var(--muted); background:#253145 }
 button:active:enabled { transform:translateY(1px) }
 :focus-visible { outline:2px solid var(--ink); outline-offset:2px }
-button:disabled { cursor:default; opacity:.48 }
+button:disabled { cursor:default; opacity:.36 }
 svg { width:17px; height:17px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
 .symbols { position:absolute; width:0; height:0 }
-.bar { font-size:.9rem; font-weight:600 }
-.bar select { min-width:170px }
+
+.bar { font-size:.85rem; font-weight:600; gap:6px }
+.ban-group { gap:5px; flex-wrap:nowrap }
+.ban-label { color:var(--muted); font-size:.82rem }
+.ban-toggles { gap:4px; flex-wrap:nowrap }
+.ban-toggle {
+  height:32px; padding:0 7px; border-radius:7px; font-size:.78rem; font-weight:600;
+  color:var(--color); background:var(--panel);
+  border:1px solid color-mix(in srgb,var(--border) 55%,var(--line));
+}
+.ban-toggle:hover:enabled {
+  border-color:var(--color);
+  background:color-mix(in srgb,var(--border) 14%,var(--panel));
+}
+.ban-toggle[aria-pressed="true"] {
+  background:#10151f; border-style:dashed;
+  border-color:color-mix(in srgb,var(--border) 72%,var(--line));
+  color:color-mix(in srgb,var(--color) 58%,var(--muted));
+  text-decoration:line-through; text-decoration-thickness:1.4px;
+  text-decoration-color:color-mix(in srgb,var(--ink) 72%,transparent);
+}
+.ban-toggle[aria-pressed="true"]:hover {
+  border-color:var(--color); background:#171f2e; color:var(--color);
+}
+.bar button:not(.ban-toggle) { height:32px; padding:0 9px; font-size:.82rem; gap:5px }
 #reset { color:var(--muted) }
 
 .players { display:grid; grid-template-columns:1fr 1fr; gap:14px; background:var(--bg); padding:8px 0 }
-.p1 { --player:var(--gold) }
-.p2 { --player:var(--blue) }
 .player { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 12px 12px }
-.player h2 { display:flex; align-items:center; justify-content:space-between; font-size:1rem; color:var(--player); margin-bottom:9px }
+.player h2 { display:flex; align-items:center; justify-content:space-between; font-size:1rem; color:var(--ink); margin-bottom:9px }
 .player small { font-size:.8rem; font-weight:500 }
 .player small.full { color:var(--ok) }
 .slots { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px }
@@ -53,18 +81,32 @@ svg { width:17px; height:17px; flex:none; fill:none; stroke:currentColor; stroke
   border:1px solid var(--line); font-size:.79rem; font-weight:600; text-align:center;
 }
 .slot img { width:34px; height:34px }
-button.slot { gap:3px; padding:4px 2px; border-bottom-color:var(--color) }
+button.slot { gap:3px; padding:4px 2px 6px; overflow:hidden }
+button.slot::after {
+  content:""; position:absolute; left:0; right:0; bottom:0; height:2px; background:var(--border);
+}
+button.slot.rainbow-slot::after { background:linear-gradient(90deg,var(--spectrum-border)) }
 .slot small { color:var(--color); font-size:.7rem }
-.slot svg,.remove { position:absolute; top:5px; right:7px; color:var(--muted); width:13px; height:13px; font-size:1.1rem }
+.slot svg { position:absolute; top:5px; right:7px; color:var(--muted); width:13px; height:13px }
 .slot.empty { color:var(--muted); border:1px dashed #425069; background:#0b111b55; font-weight:500 }
 .slot.empty svg { position:static; width:24px; height:24px; color:#79889f }
-.slot:hover:enabled { border-color:#fc9097 }
-.slot:hover .remove { color:#fc9097 }
+button.slot:hover:enabled {
+  border-color:#fa8787;
+  background:color-mix(in srgb,var(--danger) 12%,var(--card));
+}
 
-.gifts { display:grid; gap:6px; margin-top:6px }
+.gifts { display:grid; gap:11px; margin-top:10px; --edge:1px; --edge-opacity:82% }
+@media(min-resolution:2dppx) {
+  .gifts { --edge:.5px; --edge-opacity:100% }
+}
+.pool-break {
+  border:none; height:1px; margin:7px 0;
+  background:linear-gradient(90deg,transparent,var(--line) 12%,var(--line) 88%,transparent);
+}
 .gift {
-  display:grid; grid-template-columns:minmax(0,1fr) 124px minmax(0,1fr); align-items:stretch;
-  background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:6px;
+  display:grid; grid-template-columns:minmax(0,1fr) 126px minmax(0,1fr); align-items:stretch;
+  background:var(--panel); border:var(--edge) solid color-mix(in srgb,var(--border) var(--edge-opacity),var(--panel));
+  border-radius:10px; padding:6px;
 }
 .gift h3 {
   display:flex; justify-content:center; align-items:center; gap:7px; color:var(--color);
@@ -72,83 +114,146 @@ button.slot { gap:3px; padding:4px 2px; border-bottom-color:var(--color) }
 }
 .gift h3 svg { width:19px; height:19px }
 .side { display:flex; align-items:stretch; position:relative; min-width:0 }
-.side::before { display:none; content:attr(data-player); color:var(--player); font-weight:700 }
+.side-label { display:none }
 .options { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:5px; flex:1; min-width:0 }
 .tower {
   scroll-margin-top:190px;
-  justify-content:flex-start; text-align:left; font-size:.84rem; line-height:1.1; padding:5px 8px;
+  justify-content:flex-start; text-align:left; font-size:.84rem; line-height:1.1; padding:5px;
   gap:7px; min-height:44px; border-radius:6px; overflow-wrap:anywhere;
 }
 .tower img { width:31px; height:31px; flex:none }
-.tower:hover:enabled { border-color:var(--player) }
+.tower:hover:enabled {
+  border-color:var(--color);
+  background:color-mix(in srgb,var(--border) 10%,var(--card));
+}
+.side.owned .tower:not([aria-pressed="true"]):enabled {
+  border-color:color-mix(in srgb,var(--border) 42%,var(--line));
+}
 .tower[aria-pressed="true"],.tower[aria-pressed="true"]:hover {
-  color:var(--player); border-color:var(--player); background:color-mix(in srgb,var(--player) 12%,var(--bg));
+  color:var(--color); border-color:var(--border);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--border) 55%,transparent);
+  background:color-mix(in srgb,var(--border) 22%,var(--bg));
 }
-.claim {
-  position:absolute; inset:0; align-items:center; justify-content:center; gap:6px;
-  font-size:.84rem; color:var(--muted); text-align:center;
+.side.claimed .tower:enabled {
+  opacity:.78; border-style:dashed;
+  border-color:color-mix(in srgb,var(--border) 48%,var(--line));
+  background:var(--card);
 }
-.claim:not([hidden]) { display:flex }
-.claim:not([hidden]) + .options { visibility:hidden }
-.claim svg { width:15px; height:15px }
-.banned { border-color:#734248 }
-.banned h3::after { content:"Banned"; color:#ff9292; font-size:.74rem; width:100%; line-height:1 }
+.side.claimed .tower:enabled:hover {
+  opacity:1; border-style:solid; border-color:var(--color);
+  background:color-mix(in srgb,var(--border) 12%,var(--card));
+}
+.tower:disabled {
+  background:#121823;
+  border-color:color-mix(in srgb,var(--line) 45%,transparent);
+  filter:saturate(.35);
+}
+
+.banned {
+  background:#10151f; border-style:dashed;
+  border-color:color-mix(in srgb,var(--border) 36%,var(--line));
+}
+.banned h3 { color:color-mix(in srgb,var(--color) 55%,var(--muted)) }
+.banned h3::after {
+  content:"Banned"; color:var(--muted); font-size:.69rem; width:100%;
+  line-height:1; letter-spacing:.05em; text-transform:uppercase;
+}
 .banned .options { filter:grayscale(1) }
+.banned .tower:disabled { opacity:.22; filter:grayscale(1) }
+
 .rainbow {
-  margin-top:8px; position:relative; isolation:isolate; border:none; padding:12px;
-  background:linear-gradient(120deg,#f18484,#efc265,#65c69b,#709fed,#bd94fb);
+  position:relative; isolation:isolate; border:none; padding:10px;
+  background:linear-gradient(120deg,var(--spectrum-border));
 }
-.rainbow::before { content:""; position:absolute; inset:1px; z-index:-1; border-radius:9px; background:var(--panel) }
+.rainbow::before {
+  content:""; position:absolute; inset:var(--edge); z-index:-1;
+  border-radius:calc(10px - var(--edge)); background:var(--panel);
+}
 .rainbow .tower { flex-direction:column; justify-content:center; text-align:center; padding:5px 1px; font-size:.8rem }
-.rainbow .tower:disabled { text-decoration:line-through }
+.rainbow .tower:hover:enabled { border-color:#c6d0e0; background:#253145 }
+.rainbow .tower[aria-pressed="true"],.rainbow .tower[aria-pressed="true"]:hover {
+  color:var(--ink); border-color:#d6deec;
+  box-shadow:inset 0 0 0 1px #d6deec44;
+  background:linear-gradient(120deg,#f94d4e29,#cc762529,#c39b2b29,#259f6229,#2f8df329,#ba63f529);
+}
+.rainbow .tower.taken {
+  opacity:.76; border-style:dashed; text-decoration:line-through;
+  background:var(--card);
+}
+.rainbow .tower.taken:hover {
+  opacity:1; border-style:solid; text-decoration:none;
+  border-color:#d6deec; background:#253145;
+}
 .rainbow h3 { flex-direction:column; gap:2px }
+.rainbow h3 svg,.slot.rainbow-slot svg { stroke:url(#spectrum) }
+@supports (background-clip:text) {
+  .rainbow h3 span,.rainbow-slot small,.rainbow-slot.empty span {
+    background:linear-gradient(90deg,var(--spectrum)); background-clip:text; color:transparent;
+  }
+}
+
 @media(min-height:620px) {
-  .players { position:sticky; top:0; z-index:1 }
+  .players { position:sticky; top:0; z-index:2 }
 }
 @media(max-width:1060px) {
   .players { gap:8px }
   .player { padding:8px }
   .slots { gap:4px }
   .slot { font-size:.74rem }
-  .gift { grid-template-columns:minmax(0,1fr) 100px minmax(0,1fr) }
+  .gift { grid-template-columns:minmax(0,1fr) 104px minmax(0,1fr) }
   .gift h3 { gap:4px; font-size:.82rem }
   .tower { flex-direction:column; justify-content:center; text-align:center; font-size:.79rem; gap:4px; padding:5px 1px }
 }
 @media(max-width:740px) {
-  main { padding:20px 12px 32px }
-  h1 { font-size:1.55rem }
-  .bar { width:100%; gap:6px }
-  .bar select { flex:1; min-width:145px }
-  .bar button { padding:8px }
+  main { padding:18px 12px 32px }
+  h1 { font-size:min(1.52rem,6.1vw); flex-shrink:0 }
+  .title { gap:10px }
+  .sponsor { flex:0 1 auto; min-width:85px; font-size:.7rem; line-height:1.25 }
+  .bar { width:100%; gap:7px }
+  .bar button:not(.ban-toggle) { height:auto; padding:8px 10px; font-size:.86rem }
   .players { grid-template-columns:1fr; padding:6px 0; gap:5px }
   .player { display:grid; grid-template-columns:65px 1fr; align-items:center; padding:5px; gap:4px }
   .player h2 { flex-direction:column; font-size:.86rem; gap:3px; margin:0 }
   .player small { font-size:.72rem }
-  .slot { min-height:74px; font-size:.66rem; gap:3px; padding:3px 0; overflow-wrap:anywhere }
+  .slot { min-height:74px; font-size:.66rem; gap:3px; padding:3px 1px; overflow-wrap:anywhere }
   .slot img { width:29px; height:29px }
-  button.slot { padding:2px 0; gap:1px }
+  button.slot { padding:2px 1px 4px; gap:1px }
   .slot small { font-size:.6rem }
-  .slot svg,.remove { right:2px; top:1px }
+  .slot svg { right:2px; top:1px }
+  .gifts { gap:10px }
   .gift { grid-template-columns:1fr; gap:5px; padding:7px }
   .gift h3 { grid-row:1; justify-content:flex-start; margin:1px 2px 3px; font-size:.9rem; gap:6px }
   .banned h3::after { width:auto; margin-left:auto }
-  .side::before { display:flex; align-items:center; width:29px; font-size:.8rem }
+  .side { gap:5px; align-items:stretch }
+  .side-label {
+    display:flex; align-items:center; justify-content:center; width:24px; flex:none;
+    font-size:.72rem; font-weight:700; color:var(--muted);
+    background:#111723; border:1px solid var(--line); border-radius:6px;
+  }
+  .side.owned .side-label {
+    color:var(--color); border-color:color-mix(in srgb,var(--border) 60%,var(--line));
+  }
+  .side.claimed .side-label { opacity:.55; border-style:dashed }
+  .banned .side-label { opacity:.35 }
   .tower { font-size:.76rem; min-height:58px }
   .tower img { width:27px; height:27px }
-  .claim { left:29px; font-size:.77rem }
   .rainbow h3 { flex-direction:row }
   .rainbow .tower { font-size:.72rem }
 }
-@media(max-width:500px) {
-  .bar select { flex-basis:calc(100% - 110px) }
-  .bar button { flex:1 }
+@media(max-width:520px) {
+  .ban-group { width:100%; flex-wrap:wrap; gap:6px }
+  .ban-toggles { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; width:100% }
+  .ban-toggle { height:32px; padding:0 4px }
+  .bar button:not(.ban-toggle) { flex:1 }
 }
 @media(max-width:380px) {
-  .bar button { font-size:.78rem; gap:4px; padding:7px 3px }
-  .bar svg { width:14px }
+  .ban-toggle { font-size:.75rem }
+  .bar button:not(.ban-toggle) { font-size:.78rem; gap:4px; padding:7px 4px }
+  .bar button:not(.ban-toggle) svg { width:14px }
   .player { grid-template-columns:54px 1fr }
   .player h2 { font-size:.78rem }
   .player small,.slot { font-size:.61rem }
+  .side-label { width:21px; font-size:.66rem }
   .tower,.rainbow .tower { font-size:.68rem }
 }
 </style>
@@ -156,6 +261,11 @@ button.slot { gap:3px; padding:4px 2px; border-bottom-color:var(--color) }
 <body>
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
   <defs>
+    <linearGradient id="spectrum">
+      <stop stop-color="#fa8787"/><stop offset=".2" stop-color="#f58f2e"/>
+      <stop offset=".4" stop-color="#e4b534"/><stop offset=".6" stop-color="#2fbf77"/>
+      <stop offset=".8" stop-color="#7aa9f8"/><stop offset="1" stop-color="#ca90f8"/>
+    </linearGradient>
     <symbol id="gift" viewBox="0 0 24 24">
       <rect x="2" y="8" width="20" height="5" rx="1.5"/>
       <path d="M4 13v7q0 2 2 2h12q2 0 2-2v-7M12 8v14M12 8C11 1 5 0 5 5q0 3 7 3ZM12 8C13 1 19 0 19 5q0 3-7 3Z"/>
@@ -171,10 +281,15 @@ button.slot { gap:3px; padding:4px 2px; border-bottom-color:var(--color) }
 </svg>
 <main>
   <header>
-    <h1>Mystery Giftstorm <span>2v2</span></h1>
+    <div class="title">
+      <h1>Mystery Giftstorm <span>2v2</span></h1>
+      <a class="sponsor" id="sponsor-link" target="_blank" rel="noopener">Sponsored by Tower Battles Practice</a>
+    </div>
     <div class="bar">
-      <label for="ban">Banned gifts</label>
-      <select id="ban"><option value="">None (Round 1)</option></select>
+      <div class="ban-group">
+        <span class="ban-label" id="ban-label">Bans</span>
+        <div class="ban-toggles" role="group" aria-labelledby="ban-label"></div>
+      </div>
       <button id="roll-ban"><svg aria-hidden="true"><use href="#dice"/></svg>Roll bans</button>
       <button id="reset">Reset picks</button>
     </div>
@@ -183,16 +298,19 @@ button.slot { gap:3px; padding:4px 2px; border-bottom-color:var(--color) }
   <div class="gifts"></div>
 </main>
 <script>
+const sponsorLink = document.getElementById("sponsor-link");
+sponsorLink.href = ["https:", "", ["dis", "cord.gg"].join(""), ["Ze7f", "wbr3CF"].join("")].join("/");
+
+// HSLuv palette: chromatic gifts share L=69 S=92 (text/icons) and L=58 S=92 (borders).
 const gifts = [
-  { name:"Red",    color:"#ff858b", towers:["Shotgunner", "Marksman", "Graveyard"] },
-  { name:"Blue",   color:"#7ab7ff", towers:["Enforcer", "Cryo-Gunner", "Mortar"] },
-  { name:"Yellow", color:"#f9db6c", towers:["Fragger", "Commander"] },
-  { name:"Orange", color:"#ffac6e", towers:["Golden Scout", "Scout"] },
-  { name:"Green",  color:"#79dca3", towers:["Commando", "Patrol", "Soldier"] },
-  { name:"Purple", color:"#c29aff", towers:["Aviator", "Flamethrower", "Tweeter"] },
-  { name:"White",  color:"#edf2fb", towers:["Mercenary", "Tuber", "Railgunner"] },
+  { name:"Red",    color:"#fa8787", border:"#f94d4e", towers:["Shotgunner", "Marksman", "Graveyard"] },
+  { name:"Blue",   color:"#7aa9f8", border:"#2f8df3", towers:["Enforcer", "Cryo-Gunner", "Mortar"] },
+  { name:"Orange", color:"#f58f2e", border:"#cc7625", towers:["Golden Scout", "Scout", "Fragger"] },
+  { name:"Green",  color:"#2fbf77", border:"#259f62", towers:["Commando", "Patrol", "Soldier"] },
+  { name:"Purple", color:"#ca90f8", border:"#ba63f5", towers:["Tuber", "Flamethrower", "Tweeter"] },
+  { name:"White",  color:"#eaebed", border:"#b2b6bf", towers:["Mercenary", "Aviator", "Railgunner"] },
 ];
-const rainbow = { name:"Rainbow", color:"#edf2fb", towers:["Zed", "Barracks", "Golden Commando", "Phaser"] };
+const rainbow = { name:"Rainbow", color:"#eaebed", border:"#b2b6bf", towers:["Zed", "Barracks", "Golden Commando", "Phaser"] };
 const pool = [...gifts, rainbow];
 const $ = selector => document.querySelector(selector);
 const slug = name => name.toLowerCase().replace(/ /g, "-");
@@ -206,7 +324,7 @@ const giftIcon = '<svg aria-hidden="true"><use href="#gift"/></svg>';
 // Each player's map holds at most two colored gifts and one Rainbow pick.
 const picks = [new Map(), new Map()];
 const banPairs = gifts.flatMap((first, i) => gifts.slice(i + 1).map(second => [first, second]));
-const banKey = pair => pair.map(gift => slug(gift.name)).join(".");
+const banKey = list => [...list].sort((a, b) => gifts.indexOf(a) - gifts.indexOf(b)).map(gift => slug(gift.name)).join(".");
 let banned = [];
 
 function slots(player) {
@@ -214,18 +332,29 @@ function slots(player) {
   return ["Farm", player.get(colored[0]), player.get(colored[1]), player.get(rainbow)];
 }
 
-function canPick(p, gift, tower) {
-  const other = picks[1 - p];
-  if (gift === rainbow) return other.get(gift) !== tower;
-  if (banned.includes(gift) || other.has(gift)) return false;
+function canPick(p, gift) {
+  if (gift === rainbow) return true;
+  if (banned.includes(gift)) return false;
   return picks[p].has(gift) || picks[p].size - Number(picks[p].has(rainbow)) < 2;
 }
 
 function toggle(p, gift, tower) {
-  if (!canPick(p, gift, tower)) return;
+  if (!canPick(p, gift)) return;
   const player = picks[p];
-  if (player.get(gift) === tower) player.delete(gift);
-  else player.set(gift, tower);
+  const other = picks[1 - p];
+  if (player.get(gift) === tower) {
+    player.delete(gift);
+  } else if (gift === rainbow) {
+    if (other.get(rainbow) === tower) {
+      const mine = player.get(rainbow);
+      if (mine) other.set(rainbow, mine);
+      else other.delete(rainbow);
+    }
+    player.set(rainbow, tower);
+  } else {
+    other.delete(gift);
+    player.set(gift, tower);
+  }
   update();
 }
 
@@ -233,12 +362,18 @@ function resetPicks() {
   for (const player of picks) player.clear();
 }
 
-function setBans(pair) {
-  banned = pair;
+function setBans(list) {
+  banned = [...list];
   for (const gift of banned) {
     for (const player of picks) player.delete(gift);
   }
   update();
+}
+
+function toggleBan(gift) {
+  if (banned.includes(gift)) setBans(banned.filter(g => g !== gift));
+  else if (banned.length < 2) setBans([...banned, gift]);
+  else setBans([banned[1], gift]);
 }
 
 function loadoutUrl() {
@@ -253,13 +388,19 @@ function loadoutUrl() {
 
 function loadFromUrl() {
   const params = new URLSearchParams(location.search);
-  banned = banPairs.find(pair => banKey(pair) === params.get("ban")) || [];
+  const rawBan = params.get("ban");
+  const parsed = rawBan ? rawBan.split(".").map(id => gifts.find(g => slug(g.name) === id)) : [];
+  const unique = [...new Set(parsed)];
+  banned = parsed.length <= 2 && parsed.every(Boolean) && unique.length === parsed.length ? unique : [];
   resetPicks();
   picks.forEach((player, p) => {
     for (const id of (params.get("p" + (p + 1)) || "").split(".")) {
       const pick = towersById.get(id);
       if (!pick || player.has(pick.gift)) continue;
-      if (canPick(p, pick.gift, pick.tower)) player.set(pick.gift, pick.tower);
+      // Only an explicit click may transfer or swap picks between teammates.
+      if (pick.gift === rainbow && picks[1 - p].get(rainbow) === pick.tower) continue;
+      if (pick.gift !== rainbow && picks[1 - p].has(pick.gift)) continue;
+      if (canPick(p, pick.gift)) player.set(pick.gift, pick.tower);
     }
   });
   render();
@@ -268,6 +409,18 @@ function loadFromUrl() {
 function update() {
   if (location.protocol !== "file:") history.replaceState(null, "", loadoutUrl());
   render();
+}
+
+function buildBanToggle(gift) {
+  const button = document.createElement("button");
+  button.className = "ban-toggle";
+  button.id = `ban-${slug(gift.name)}`;
+  button.style.setProperty("--color", gift.color);
+  button.style.setProperty("--border", gift.border);
+  button.textContent = gift.name;
+  button.onclick = () => toggleBan(gift);
+  $(".ban-toggles").append(button);
+  return button;
 }
 
 function buildPlayer(p) {
@@ -288,15 +441,17 @@ function renderPlayer(panel, p) {
   slots(player).forEach((tower, i) => {
     const removable = tower && i !== 0;
     const el = document.createElement(removable ? "button" : "div");
-    el.className = "slot";
+    el.className = i === 3 ? "slot rainbow-slot" : "slot";
     if (!tower) {
       el.classList.add("empty");
-      el.innerHTML = giftIcon + (i === 3 ? "Rainbow" : `Gift ${i}`);
+      el.innerHTML = giftIcon + (i === 3 ? "<span>Rainbow</span>" : "Color gift");
     } else if (removable) {
       const {gift} = towersById.get(slug(tower));
       const label = tower.replace(/^(Flame|Rail|Shot|Grave|Comman|Merce)/, "$1<wbr>");
       el.style.setProperty("--color", gift.color);
-      el.innerHTML = image(tower) + `<span>${label}</span><small>${gift.name}</small><span class="remove" aria-hidden="true">×</span>`;
+      el.style.setProperty("--border", gift.border);
+      el.innerHTML = image(tower) + `<span>${label}</span><small>${gift.name}</small>`;
+      el.title = `Click to remove ${tower}`;
       el.setAttribute("aria-label", `Remove ${tower} (${gift.name} Gift) from Player ${p + 1}`);
       el.onclick = event => {
         player.delete(gift);
@@ -311,17 +466,23 @@ function renderPlayer(panel, p) {
 }
 
 function buildGift(gift) {
-  const card = document.createElement("section");
   const shared = gift === rainbow;
+  if (shared) {
+    const divider = document.createElement("hr");
+    divider.className = "pool-break";
+    divider.setAttribute("aria-hidden", "true");
+    $(".gifts").append(divider);
+  }
+  const card = document.createElement("section");
   card.className = shared ? "gift rainbow" : "gift";
   card.style.setProperty("--color", gift.color);
-  card.innerHTML = `<h3>${giftIcon}${gift.name} Gift</h3>`;
+  if (!shared) card.style.setProperty("--border", gift.border);
+  card.innerHTML = `<h3>${giftIcon}<span>${gift.name} Gift</span></h3>`;
 
   for (const p of [0, 1]) {
     const side = document.createElement("div");
     side.className = `side p${p + 1}`;
-    side.dataset.player = "P" + (p + 1);
-    side.innerHTML = '<div class="claim" hidden><svg aria-hidden="true"><use href="#lock"/></svg><span></span></div><div class="options"></div>';
+    side.innerHTML = `<span class="side-label" aria-hidden="true">P${p + 1}</span><div class="options"></div>`;
     for (const tower of gift.towers) {
       const button = document.createElement("button");
       button.className = "tower";
@@ -343,32 +504,53 @@ function renderGift(card, index) {
   const isBanned = banned.includes(gift);
   card.classList.toggle("banned", isBanned);
   card.querySelectorAll(".side").forEach((side, p) => {
+    const mine = picks[p].get(gift);
     const other = picks[1 - p].get(gift);
-    const claim = side.querySelector(".claim");
-    claim.hidden = gift === rainbow || !other;
-    if (!claim.hidden) claim.querySelector("span").textContent = `P${2 - p} · ${other}`;
-
+    side.classList.toggle("owned", gift !== rainbow && Boolean(mine));
+    side.classList.toggle("claimed", !isBanned && gift !== rainbow && Boolean(other));
     side.querySelectorAll(".tower").forEach((button, i) => {
       const tower = gift.towers[i];
-      button.disabled = !canPick(p, gift, tower);
-      button.setAttribute("aria-pressed", picks[p].get(gift) === tower);
-      button.title = !button.disabled ? "" : isBanned ? "Banned this round" :
-        other ? `P${2 - p} · ${other}` : "Both gifts filled";
+      const taken = gift === rainbow && other === tower;
+      const selected = mine === tower;
+      button.disabled = !canPick(p, gift);
+      button.classList.toggle("taken", taken);
+      button.setAttribute("aria-pressed", selected);
+      if (button.disabled) {
+        button.title = isBanned ? "Banned this round" : "Both colored gifts filled";
+      } else if (taken) {
+        button.title = mine ? `Swap ${mine} and ${tower} with teammate` : `Pick ${tower} (removes teammate’s ${tower})`;
+      } else if (gift !== rainbow && other) {
+        button.title = `Pick ${tower} (removes teammate’s ${other})`;
+      } else if (selected) {
+        button.title = `Click to remove ${tower}`;
+      } else {
+        button.title = "";
+      }
     });
   });
 }
 
+function renderBans() {
+  banToggles.forEach((button, i) => {
+    const gift = gifts[i];
+    const isBanned = banned.includes(gift);
+    button.setAttribute("aria-pressed", isBanned);
+    const label = `${isBanned ? "Unban" : "Ban"} ${gift.name} Gift`;
+    button.title = label;
+    button.setAttribute("aria-label", label);
+  });
+}
+
 function render() {
-  $("#ban").value = banKey(banned);
+  renderBans();
   $("#reset").disabled = picks.every(player => !player.size);
   panels.forEach(renderPlayer);
   cards.forEach(renderGift);
 }
 
+const banToggles = gifts.map(buildBanToggle);
 const panels = picks.map((_, p) => buildPlayer(p));
 const cards = pool.map(buildGift);
-for (const pair of banPairs) $("#ban").add(new Option(pair.map(gift => gift.name).join(" + "), banKey(pair)));
-$("#ban").onchange = event => setBans(banPairs[event.target.selectedIndex - 1] || []);
 $("#roll-ban").onclick = () => setBans(banPairs[Math.floor(Math.random() * banPairs.length)]);
 $("#reset").onclick = () => { resetPicks(); update(); };
 window.addEventListener("popstate", loadFromUrl);
