@@ -323,7 +323,18 @@ const comboMap = new Map(combos.map(c => [comboKey(c.a, c.b), c]));
 const comboFor = (a, b) => a && b && a !== b ? comboMap.get(comboKey(a, b)) : null;
 
 const $ = selector => document.querySelector(selector);
-const image = name => `<img src="../slotting/icons/${name.replace(/[ -]/g, "_")}.png" alt="">`;
+const towerSrc = name => `../slotting/icons/${name.replace(/[ -]/g, "_")}.png`;
+const image = name => `<img src="${towerSrc(name)}" alt="">`;
+
+// Wait for the visible page before fetching artwork that first appears on a pick.
+window.addEventListener("load", () => {
+  if (navigator.connection?.saveData) return;
+  for (const src of ["img/check.png", "img/boom.png", "img/forced.png", ...combos.map(c => towerSrc(c.tower))]) {
+    const img = new Image();
+    img.fetchPriority = "low";
+    img.src = src;
+  }
+}, { once:true });
 
 let forced = null;
 // Map<Element, string | null> of size 0..2. When forced is set, forced is always present as a key.
@@ -555,13 +566,16 @@ function sizeSnow() {
 }
 function tick(now) {
   if (still.matches) return pen.clearRect(0, 0, snow.width, snow.height);
+  requestAnimationFrame(tick);
+  // Limit the full-screen redraws to 30 fps. Use elapsed time to keep the same fall speed.
+  if (now - last < 1000 / 30 - .5) return;
   const step = Math.min(3, (now - last) / 16.7);
   last = now;
   pen.clearRect(0, 0, snow.width, snow.height);
   for (const f of flakes) {
     f.y += f.speed * step;
     f.sway += .02 * step;
-    if (f.y > innerHeight) { f.y = -8; f.x = Math.random() * innerWidth; }
+    if (f.y > snow.height) { f.y = -8; f.x = Math.random() * snow.width; }
     stamp(shapes[f.kind], f.x + Math.sin(f.sway) * 14, f.y, f.kind ? "#ffffff" : "#e6f2ff");
   }
   sparks = sparks.filter(s => (s.life -= .025 * step) > 0);
@@ -569,7 +583,6 @@ function tick(now) {
     s.y += .7 * step;
     stamp(shapes[s.life > .55 ? 2 : s.life > .25 ? 1 : 0], s.x, s.y, s.color);
   }
-  requestAnimationFrame(tick);
 }
 sizeSnow();
 addEventListener("resize", sizeSnow);
