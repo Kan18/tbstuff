@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96" shape-rendering="crispEdges">
+  <defs>
+    <g id="star">
+      <path fill="#ff8b00" d="M-1-6h2v2h1v2h5v2H5v1H3v2h1v3H2V5H1V4h-2v1h-1v1h-2V3h1V1h-2V0h-2v-2h5v-2h1z"/>
+      <path fill="#ff0" d="M-1-6h2v4h5v1H4v1H2v2h1v2H2V3H1V2h-2v1h-1v1h-1V2h1V0h-2v-1h-2v-1h5z"/>
+      <path fill="#fff" d="M-3-2h3v1h-3zM-1-4h1v2h-1z"/>
+    </g>
+    <g id="trim">
+      <path fill="#56179c" d="M0 0h96v16H0z"/>
+      <path fill="#ff91ff" d="M0 0h96v1H0z"/>
+      <path fill="#65faff" d="M15 15h66v1H15z"/>
+      <use href="#star" x="48" y="8"/>
+      <path fill="#71ffff" d="M31 3h2v3h1v1h3v2h-3v1h-1v3h-2v-3h-1V9h-3V7h3V6h1z"/>
+      <path fill="#ff80f5" d="M63 3h2v2h2v2h2v2h-2v2h-2v2h-2v-2h-2V9h-2V7h2V5h2z"/>
+      <path fill="#fff" d="M31 7h2v2h-2zM63 7h2v2h-2zM19 7h2v2h-2zM75 7h2v2h-2z"/>
+    </g>
+  </defs>
+  <use href="#trim"/>
+  <use href="#trim" transform="rotate(90 48 48)"/>
+  <use href="#trim" transform="rotate(180 48 48)"/>
+  <use href="#trim" transform="rotate(270 48 48)"/>
+  <use href="#star" x="8" y="8"/>
+  <use href="#star" x="88" y="8"/>
+  <use href="#star" x="8" y="88"/>
+  <use href="#star" x="88" y="88"/>
+</svg>

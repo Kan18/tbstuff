@@ -5,533 +5,295 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Frost Alchemist — Tower Battles</title>
 <meta name="description" content="Frost Alchemist loadout builder for Tower Battles.">
+<link rel="icon" href="img/favicon.png">
 <style>
+/* Comic Sans for phones that don't have it (OFL, see OFL.txt) */
+@font-face { font-family:"Comic Relief"; font-weight:700; font-display:swap; src:url("comic-relief-bold.woff2") format("woff2") }
 :root {
-  color-scheme:dark;
-  --comic:"Comic Sans MS","Comic Sans","Chalkboard SE","Comic Neue",cursive;
-  --serif:"Times New Roman",Times,Georgia,serif;
-  --win:#c0c0c0;
+  color-scheme:light;
+  --night:#10065b;
+  --comic:"Comic Sans MS","Comic Relief","Chalkboard SE",cursive;
+  --serif:"Times New Roman",Times,serif;
 }
 * { box-sizing:border-box }
 [hidden] { display:none !important }
-html,body { min-height:100% }
-html {
-  background:#050920 url("data:image/png;base64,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") repeat;
-  background-size:192px 192px;
-  image-rendering:pixelated;
-}
-body {
-  margin:0; color:#ffffff; font:16px/1.3 var(--serif);
-  background:transparent;
-}
-a { color:#00ffff; text-decoration:underline }
-a:visited { color:#ff99ff }
-a:hover { color:#ffff00; background:#000066 }
 h1,h2,h3,p { margin:0 }
+html { background:#1a41c4 url("img/wall.png") }
+body { margin:0; color:#000; font:16px/1.25 var(--serif) }
+html,header,.sprite,.boom,.flask { image-rendering:pixelated }
+a { color:#0000ee } a:visited { color:#551a8b } a:hover { color:#ff0000 }
 
-/* Classic flat Win98 #c0c0c0 hard-bevel controls */
-button,select {
-  border-radius:0; cursor:pointer; color:#000000; background:var(--win);
-  font:bold 13.5px/1.15 var(--comic); padding:3px 10px;
-  border:2px solid; border-color:#ffffff #404040 #404040 #ffffff;
-  box-shadow:inset -1px -1px #808080,inset 1px 1px #dfdfdf;
-}
-button { display:inline-flex; align-items:center; justify-content:center; gap:6px }
-button:active:enabled {
-  border-color:#404040 #ffffff #ffffff #404040;
-  box-shadow:inset 1px 1px #808080;
-  transform:translate(1px,1px);
-}
+button,select { cursor:pointer; touch-action:manipulation; font:inherit; color:inherit; border-radius:0 }
+button { background:none; border:0; padding:0 }
 button:disabled { cursor:default }
-select {
-  background:#ffffff; color:#000033;
-  font:bold 15px/1.2 var(--serif); padding:2px 6px;
-  border:2px solid; border-color:#808080 #ffffff #ffffff #808080;
-  box-shadow:inset 1px 1px #404040;
-  color-scheme:light;
-}
-:focus-visible { outline:2px dotted #ffff00; outline-offset:2px }
-svg { width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
-svg.px { fill:initial; stroke:none; shape-rendering:crispEdges }
-.symbols { position:absolute; width:0; height:0 }
+:focus-visible { outline:3px solid #f0f; outline-offset:1px }
 
-.page { max-width:990px; margin:14px auto 34px; padding:0 10px; overflow-x:clip }
-.frame,main,.elements,.element { min-width:0 }
+.page { max-width:1048px; margin:16px auto 36px; padding:0 8px }
+.frame { background:var(--night); border:16px solid #56179c; border-image:url("img/star-border.svg") 16 round; outline:2px solid #090239 }
 
-/* Authentic HTML <table border="4" cellspacing="4"> 3D ridge frame */
-.frame {
-  background:#233672;
-  border:4px ridge #8fb2ff;
-  box-shadow:0 0 0 1px #030618, 6px 6px 0 rgba(0,0,12,.76);
-  padding:5px;
-  display:flex; flex-direction:column; gap:5px;
-}
-.cell {
-  border:2px inset #7494d8;
-  background:#060b28;
-}
-
-/* ---------- Banner / Word 97 3D Wavy WordArt ---------- */
-header.cell {
-  position:relative; text-align:center; padding:10px 12px 12px; overflow:hidden; isolation:isolate;
-  background:
-    radial-gradient(ellipse 65% 42% at 28% 28%, rgba(0,255,170,.28), transparent 72%),
-    radial-gradient(ellipse 60% 40% at 74% 24%, rgba(255,66,226,.25), transparent 72%),
-    radial-gradient(ellipse 80% 50% at 50% 42%, rgba(40,180,255,.30), transparent 75%),
-    linear-gradient(180deg,#04061e 0%,#14104e 44%,#0b356e 76%,#184e88 91%,#cfeaff 92%,#ffffff 96%,#9ec6f0 100%);
-}
-header.cell::before {
-  content:""; position:absolute; left:0; right:0; bottom:0; height:18px; z-index:-1;
-  background:
-    radial-gradient(ellipse 48px 11px at 12% 100%, #ffffff 70%, transparent 72%),
-    radial-gradient(ellipse 66px 13px at 34% 100%, #e4f4ff 70%, transparent 72%),
-    radial-gradient(ellipse 74px 12px at 62% 100%, #ffffff 70%, transparent 72%),
-    radial-gradient(ellipse 56px 13px at 87% 100%, #dceeff 70%, transparent 72%);
-}
-.banner-row {
-  display:flex; align-items:center; justify-content:center; gap:clamp(4px,1.5vw,14px);
-}
-.wordart-wrap {
-  position:relative; flex:0 1 680px; min-width:0;
-}
-.wordart {
-  display:block; width:100%; max-width:680px; height:auto; overflow:visible;
-  stroke:none;
-  filter:drop-shadow(0 2px 6px rgba(0,220,255,.24));
-}
-.wordart text {
-  font:900 70px var(--comic);
-  text-anchor:middle;
-  letter-spacing:1px;
-}
-.wa-shadow {
-  fill:rgba(2,4,20,.62);
-  stroke:none;
-}
-.wa-face {
-  fill:url(#wa-fill);
-  stroke:#061244; stroke-width:2.5; paint-order:stroke fill;
-}
-.sr-only {
-  position:absolute; width:1px; height:1px; padding:0; margin:-1px;
-  overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0;
-}
-.potion {
-  width:clamp(44px,7.8vw,70px); height:auto; fill:initial; stroke:none;
-  color:#ff42e2; --shade:#9914c4;
-  filter:drop-shadow(2px 3px 0 #04061c);
-}
-.potion.ice { color:#26f7ff; --shade:#0e6be0; transform:scaleX(-1) }
-.bubble { animation:bubble 2.5s steps(7) infinite; animation-play-state:var(--motion,running) }
-.bubble.late { animation-delay:-1.25s }
-@keyframes bubble {
-  0% { transform:translateY(2px); opacity:0 }
-  20%,75% { opacity:1 }
-  100% { transform:translateY(-6px); opacity:0 }
-}
-.subtitle {
-  position:relative; display:inline-block; margin-top:3px; padding:1px 10px;
-  background:rgba(4,10,44,.82); border:1px solid #6699dd;
-  font:bold italic 1.02rem/1.25 var(--serif); color:#e6f0ff;
-  text-shadow:1px 1px 0 #000020;
-}
-.subtitle .tilde { color:#ffff66; font-style:normal }
-
-/* ---------- Toolbar ---------- */
+/* ---------- Banner ---------- */
+header { position:relative; display:flex; flex-direction:column; align-items:center; height:262px; margin-bottom:-14px; padding-bottom:34px; background:url("img/scene.png") center bottom no-repeat; text-align:center; overflow:hidden }
+.lights { position:absolute; inset:0 0 auto; height:28px; background:url("img/lights.png"); animation:lights 2s steps(4) infinite }
+@keyframes lights { to { background-position-y:-112px } }
+h1 { position:relative; padding-top:18px; line-height:0 }
+h1 img { max-width:100% }
+h1 picture { position:relative; display:inline-block }
+.glint { position:absolute; width:21px; height:21px; margin:-10px; background:url("img/glint.png"); animation:glint .9s steps(7) infinite }
+@keyframes glint { to { background-position-x:-147px } }
+.snowman { position:absolute; bottom:60px; left:12px; width:136px; height:170px; background:url("img/snowman.png"); animation:dance .9s steps(8) infinite }
+.snowman.r { left:auto; right:12px; transform:scaleX(-1) }
+@keyframes dance { to { background-position-x:-1088px } }
+.pop { position:absolute; width:112px; height:112px; background:url("img/fireworks.png"); animation:pop 1.9s steps(16) infinite }
+.pop:nth-of-type(1) { left:10%; top:16px }
+.pop:nth-of-type(2) { left:62%; top:-14px; background-position-y:-112px; animation-delay:-.7s }
+.pop:nth-of-type(3) { left:80%; top:22px; background-position-y:-224px; animation-delay:-1.3s }
+@keyframes pop { to { background-position-x:-1792px } }
+.sponsor { position:relative; z-index:2; margin-top:auto; font:italic bold 18px/1.2 var(--serif) }
 .settings {
-  display:flex; align-items:center; justify-content:center; gap:8px; padding:5px 10px;
-  background:var(--win); color:#000000;
-  border:2px solid; border-color:#ffffff #404040 #404040 #ffffff;
-  box-shadow:inset -1px -1px #808080,inset 1px 1px #dfdfdf;
+  position:relative; z-index:2; display:flex; align-items:center; justify-content:center; gap:9px; margin-top:7px;
+  padding:0 12px; outline:2px dotted #aa39d5; outline-offset:2px;
 }
-.settings label {
-  font:bold 15.5px/1 var(--serif); color:#000033;
-  white-space:nowrap;
-}
-.settings select,.settings button { min-height:28px }
-.settings select { min-width:146px }
+.settings::before,.settings::after { content:"✦"; color:#e60091; font-size:19px }
+.settings label { font:bold 17px var(--comic); color:#550080 }
+#forced { min-width:144px; height:32px; padding:0 5px; border:2px solid #632599; color:#21034e; background:#fffbd1; font:bold 17px var(--serif) }
+#roll { display:flex; align-items:center; gap:5px; min-height:32px; font:bold italic 20px var(--serif); color:#d00025; text-decoration:underline }
+#roll i { width:24px; height:24px; background:url("img/die.png") }
+#roll.rolling i { animation:roll .45s steps(6) }
+@keyframes roll { to { background-position-x:-144px } }
 
-/* ---------- Sticky Win98 Loadout Window ---------- */
-.loadout-wrap {
-  background:#192860; border:2px outset #8eb0f2; padding:3px;
+/* ---------- Loadout ---------- */
+main { padding:14px 12px 13px }
+.loadout {
+  position:sticky; top:0; z-index:3; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:12px;
+  padding:10px 0 18px; background:var(--night);
 }
-.win-bar {
-  display:flex; align-items:center; justify-content:space-between; gap:8px;
-  padding:3px 6px 3px 8px;
-  background:linear-gradient(90deg,#000080 0%,#0b55b8 58%,#1084d0 100%);
-  border:1px solid #66aaff;
+.loadout::after {
+  content:""; position:absolute; bottom:5px; width:100%; height:6px;
+  background:repeating-linear-gradient(90deg,transparent 0 6px,var(--night) 6px 8px),
+    linear-gradient(90deg,#f00,#f90,#ff0,#0f0,#0ff,#36f,#f0f,#f00) 0 0 / 320px;
 }
-.win-bar h2 {
-  display:flex; align-items:center; gap:6px;
-  font:bold 1.18rem/1.15 var(--comic); color:#ffff44;
-  text-shadow:1px 1px 0 #000000, 2px 2px 0 #000044;
+.loadout-head {
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px;
+  border:3px double #8deaff; background:#230d78;
 }
-.win-bar h2 svg { width:18px; height:18px }
-#reset { padding:2px 9px; font-size:12.5px }
-#reset svg { width:13px; height:13px }
-#reset:disabled { color:#707070; text-shadow:1px 1px 0 #ffffff }
-
-.slots {
-  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px;
-  padding-top:4px;
-}
+h2 { font:bold 29px/1 var(--comic); text-shadow:2px 2px #000 }
+h2 b:nth-child(1) { color:#ff3333 } h2 b:nth-child(2) { color:#ff9900 } h2 b:nth-child(3) { color:#ffff00 } h2 b:nth-child(4) { color:#33ff33 }
+h2 b:nth-child(5) { color:#33ffff } h2 b:nth-child(6) { color:#6699ff } h2 b:nth-child(7) { color:#ff66ff }
+#reset { padding:5px; font:bold italic 16px var(--serif); color:#80ffff; text-decoration:underline }
+#reset:disabled { color:#b4adde; text-decoration:none }
+#reset::before { content:"[ " }
+#reset::after { content:" ]" }
 .slot {
-  display:flex; flex-direction:column; justify-content:center; align-items:center;
-  min-width:0; min-height:76px; gap:1px; padding:3px 4px; color:#ffffff;
-  background:#04071c;
-  border:2px solid; border-color:#586ca0 #c8d8ff #c8d8ff #586ca0;
-  box-shadow:inset 1px 1px 0 #000000;
-  font:bold .88rem/1.14 var(--comic); text-align:center; overflow-wrap:anywhere;
+  position:relative; min-width:0; min-height:88px; padding:3px; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  background:#e1ecff; color:#130841; border:3px double #486cc7; font:bold 14px/1.1 var(--comic); text-align:center;
 }
-.slot img { width:32px; height:32px; image-rendering:pixelated }
-.slot small {
-  display:flex; align-items:center; gap:3px; color:#b4c4ea;
-  font:italic .82rem/1.05 var(--serif);
-}
-.slot small svg { width:11px; height:11px }
-.slot.farm { background:#070f28 }
-.slot.pick {
-  background:linear-gradient(180deg,color-mix(in srgb,var(--hi) 26%,#080d2c),#05081e);
-  color:#ffffff;
-  border:2px outset var(--hi);
-  outline:2px solid var(--hi); outline-offset:-5px;
-}
-.slot.pick small { color:var(--hi); font-weight:bold }
-.slot.empty { color:#8294c0; font:italic .95rem/1.15 var(--serif) }
-.slot.target {
-  background:repeating-linear-gradient(-45deg,#080d2b 0 7px,color-mix(in srgb,var(--hi) 22%,#080d2b) 7px 14px);
-  color:var(--hi); border:2px dashed var(--hi);
-}
-.slot.target > svg { width:22px; height:22px }
-.slot.target small { color:#ffff66; font-weight:bold }
-.combo-slot {
-  background:radial-gradient(circle at 50% 45%,#28145e,#06051c 78%);
-  color:#ffff55;
-}
-.combo-slot.filled {
-  border:2px ridge #ffcc33;
-  text-shadow:1px 1px 0 #000000;
-}
+.slot img { width:42px; height:42px }
+.slot small { display:flex; align-items:center; gap:4px; margin-top:2px; font:italic 14px/1.1 var(--serif) }
+.slot .lock { width:13px; height:15px; background:url("img/lock.png") }
+.slot.empty { font:italic 17px/1.1 var(--serif); color:#263680; background:#dbe3ff; border:2px dashed #728ae8 }
+.slot.empty b { font:bold 40px/1.1 var(--serif); color:#4d54b2 }
+.slot.pick,.slot.target { background:var(--body); border-color:var(--dark) }
+.slot.pick span { text-decoration:underline; color:#0000bc }
+.slot.pick small,.slot.target small { color:var(--dark); font-weight:bold }
+.boom { position:absolute; left:50%; top:-3px; width:min(100%,106px); height:51px; transform:translateX(-50%); background:url("img/boom.png") center / 100% 100%; image-rendering:pixelated }
+.slot.filled { background:#ffffcc; border-color:#ff8c00 }
+.slot.filled > :not(.boom) { position:relative }
+.flask { position:relative; width:42px; height:47px }
+.flask::before,.flask::after { content:""; position:absolute; inset:0 }
+.flask::before { background:var(--liquid,transparent); -webkit-mask:url("img/flask-fill.png"); mask:url("img/flask-fill.png") }
+.flask::after { background:url("img/flask.png") }
 
-/* ---------- 5 Element Boxes ---------- */
-main { display:flex; flex-direction:column; gap:5px }
-.elements-tray {
-  background:#0a1236; border:2px inset #7494d8; padding:6px;
-}
-.elements { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:7px }
+/* ---------- Elements ---------- */
+.elements { position:relative; z-index:2; padding-top:7px; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:12px }
 .element {
-  display:flex; flex-direction:column;
-  background:var(--bg-tint);
-  border:3px ridge var(--hi);
-  box-shadow:2px 2px 0 #030616;
+  position:relative; display:flex; flex-direction:column; background:var(--body);
+  border:2px solid var(--head); outline:1px solid var(--stripe); outline-offset:2px;
 }
 .element h3 {
-  display:flex; align-items:center; gap:5px; padding:5px 6px;
-  background:linear-gradient(180deg,var(--bar-top),var(--bar-bot));
-  color:var(--head-ink);
-  text-shadow:var(--head-shadow);
-  border-bottom:2px groove var(--hi);
-  font:bold 1.04rem/1.1 var(--comic);
+  display:flex; align-items:center; justify-content:space-between; min-height:40px; padding:2px 3px;
+  background:var(--head); color:var(--ink); font:bold 18px/1 var(--comic); text-shadow:var(--shadow);
 }
-.element h3 > svg { width:19px; height:19px }
+.icon { flex:none; width:32px; height:32px; background:url("img/icons.png") 0 var(--row); animation:icon .9s steps(8) infinite }
+.icon.r { transform:scaleX(-1) }
+@keyframes icon { to { background-position-x:-256px } }
 .element.forced {
-  border:7px ridge var(--hi);
-  box-shadow:0 0 0 2px #ffff00, 0 0 12px color-mix(in srgb,var(--hi) 75%,#ffff00);
+  border:7px solid; border-image:repeating-linear-gradient(45deg,var(--stripe) 0 7px,#fff 7px 14px) 7;
+  margin:-5px; z-index:1; outline:1px solid #fff; outline-offset:0;
 }
-.badge {
-  display:none;
-  margin-left:auto; font:bold 10.5px/1.1 var(--serif); letter-spacing:.03em;
-  padding:2px 5px; background:#ffff00; color:#990000;
-  border:1px solid #000000; box-shadow:1px 1px 0 #000000;
-  text-shadow:none; white-space:nowrap; text-transform:uppercase;
-}
-.badge svg { width:10px; height:10px; vertical-align:-1px }
-
-.towers { display:grid; gap:6px; padding:7px }
+.towers { flex:1; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding:5px; gap:4px }
 .tower {
-  width:100%; min-width:0; min-height:48px; justify-content:flex-start; text-align:left;
-  padding:4px 5px; font:bold 13px/1.12 var(--comic); overflow-wrap:anywhere;
-  background:var(--win);
+  position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; padding:11px 2px 9px;
+  font:bold 14px/1.18 var(--comic); color:#0000bc; text-decoration:underline;
+  border:1px dashed var(--stripe); background:#ffffff66;
 }
-.tower img { width:33px; height:33px; flex:none; image-rendering:pixelated }
-.tower[aria-pressed="true"] {
-  border-color:#202020 #ffffff #ffffff #202020;
-  box-shadow:inset 1px 1px 0 #707050, inset 0 0 0 2px var(--bar-bot);
-  background:#ffff66;
-  color:#000055;
+.tower span { max-width:100% }
+.tower img { flex:none; width:66px; height:66px }
+.tower[aria-pressed="true"] { background:#fffbd3; color:#17024d; text-decoration:none; border:1px solid #ff8500; outline:1px solid #ff8500 }
+.tower:focus-visible { outline:3px solid #8200bc; outline-offset:-3px }
+.tower[aria-pressed="true"] span {
+  background:#ffff00; box-shadow:2px 0 #ffff00,-2px 0 #ffff00; transform:rotate(-2deg);
+}
+@media(min-width:1011px) {
+  .tower { display:grid; justify-items:center; align-content:center; grid-template-rows:66px 2.36em }
+  .tower span { max-width:83px }
 }
 .tower[aria-pressed="true"]::after {
-  content:"✓"; margin-left:auto; color:#006600; font:900 16px/1 var(--serif);
+  content:""; position:absolute; right:1px; top:2px; width:21px; height:20px; background:url("img/check.png"); image-rendering:pixelated;
 }
-.element.inactive {
-  border-color:#5a627a; background:#101424; box-shadow:none;
-}
-.element.inactive h3 {
-  background:linear-gradient(180deg,#6e758c,#464c60);
-  color:#c8cede; text-shadow:1px 1px 0 #222634; border-bottom-color:#5a627a;
-}
-.tower:disabled {
-  background:#b2b2b2; color:#666666; text-shadow:1px 1px 0 #e8e8e8;
-}
-.tower:disabled img { filter:grayscale(1); opacity:.5 }
-
 .unlock {
-  display:flex; align-items:center; gap:4px; margin:auto 7px 7px; padding:3px 5px;
-  background:#05081d; border:2px inset #566ca8;
-  color:#c6d6ff; font:italic .85rem/1.08 var(--serif);
-  min-height:36px; overflow:hidden;
+  display:flex; align-items:center; justify-content:center; gap:5px; min-height:54px; margin-top:auto;
+  border-top:2px dotted var(--stripe); font:bold 15px/1.05 var(--comic); color:#170437;
 }
-.unlock.forced-plaque {
-  justify-content:center; gap:4px;
-  background:#ffff00; color:#990000;
-  border:2px outset #ffffff;
-  font:bold .8rem/1.1 var(--serif); letter-spacing:.04em; text-transform:uppercase;
-}
-.unlock.forced-plaque svg { width:12px; height:12px }
-.unlock span { white-space:nowrap }
-.unlock img { width:22px; height:22px; image-rendering:pixelated }
-.unlock strong { color:#ffff44; font:bold .85rem/1.08 var(--comic); font-style:normal }
-
-/* ---------- Animated snow & cursor sparkles ---------- */
-#snowfield,#trail { position:fixed; inset:0; pointer-events:none; overflow:hidden; z-index:5 }
-#snowfield i {
-  position:absolute; top:0; left:0; font-style:normal; user-select:none;
-  will-change:transform; opacity:.68; text-shadow:1px 1px 0 #000033;
-}
-#trail i { position:absolute; font:bold 14px var(--serif); font-style:normal; animation:trail .9s linear forwards }
-@keyframes trail { to { transform:translateY(26px) scale(.3); opacity:0 } }
-.still { --motion:paused }
-.still #snowfield,.still #trail { display:none }
-
+.unlock img { width:40px; height:40px }
+.unlock small { display:block; font:italic 15px/1.1 var(--serif) }
+.sticker { position:relative; width:150px; height:54px; margin:auto auto 0; background:url("img/forced.png"); animation:flash 1.2s steps(2) infinite }
+@keyframes flash { to { background-position-y:-108px } }
+.element.inactive { background:#dfddf0; border-color:#bfbada; outline-color:#928ab9 }
+.element.inactive .tower { border-color:#b7b5d3 }
+.element.inactive h3 { background:#bfbada; color:#443e65; text-shadow:none }
+.element.inactive .icon { animation:none; filter:grayscale(1); opacity:.65 }
+.tower:disabled { color:#605a79; text-decoration:none }
+.tower:disabled img { filter:grayscale(1); opacity:.5 }
 @media(hover:hover) {
-  .tower:enabled:not([aria-pressed="true"]):hover,#roll-forced:hover,#reset:enabled:hover {
-    background:#dcdcdc; color:#000080;
-  }
-  button.slot:hover {
-    background:#3d0614; border-color:#ff4444; outline-color:#ff4444;
-  }
+  .tower:enabled:hover { color:#d40017; background:#fff; border-style:solid }
+  .tower[aria-pressed="true"]:hover { background:#ffeda3 }
+  #roll:hover { color:#0000ee }
+  #reset:enabled:hover { color:#ffff00 }
+  button.slot:hover { border-color:#ff82ba; background:#ffdeee }
 }
-@media(min-height:550px) {
-  .loadout-wrap { position:sticky; top:0; z-index:3 }
-  .element { scroll-margin-top:145px }
-}
-@media(min-width:1011px) and (max-width:1100px) {
-  .element h3 { font-size:.95rem }
-  .tower { padding-inline:3px; gap:3px; font-size:12px }
-  .tower img { width:29px; height:29px }
-}
+#snow { position:fixed; inset:0; width:100%; height:100%; pointer-events:none; z-index:1; image-rendering:pixelated }
+
 @media(max-width:1010px) {
-  .page { max-width:820px }
-  .elements { grid-template-columns:1fr; gap:8px }
-  .element { display:grid; grid-template-columns:210px 1fr; grid-template-rows:auto auto }
-  .element h3 { grid-column:1; grid-row:1 / 3; align-self:stretch; border-bottom:0; border-right:2px groove var(--hi) }
-  .element:has(.unlock:not([hidden])) h3 { grid-row:1; align-self:stretch }
-  .towers { grid-column:2; grid-row:1 / 3; grid-template-columns:repeat(2,minmax(0,1fr)); padding:7px }
-  .unlock { grid-row:2; grid-column:1; margin:0; border:0; border-top:1px solid rgba(255,255,255,.25); border-right:2px groove var(--hi); padding:4px 6px }
+  .page { max-width:780px }
+  h1 img { width:min(560px,calc(100% - 130px)); height:auto; image-rendering:auto }
+  h1 { padding-top:34px }
+  .snowman { width:84px; height:105px; bottom:66px; background-image:url("img/snowman-m.png"); animation-name:dance-m }
+  @keyframes dance-m { to { background-position-x:-672px } }
+  .loadout { grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px }
+  .loadout-head { grid-column:1 / -1; flex-direction:row; justify-content:space-between; padding-inline:6px }
+  .elements { grid-template-columns:1fr; gap:13px }
+  .element { display:grid; grid-template-columns:1fr auto }
+  .element h3 { grid-area:1 / 1 / 2 / 3; justify-content:flex-start; gap:6px; font-size:19px }
+  .element h3 .r { display:none }
+  .unlock,.sticker { grid-area:1 / 2; margin:0 }
+  .unlock { z-index:1; min-height:32px; margin-right:4px; align-self:center; padding:0 6px 0 2px; background:var(--body); border:1px dotted var(--dark) }
+  .unlock img { width:30px; height:30px }
+  .unlock small { display:inline }
+  .sticker { position:absolute; right:-4px; top:-7px; transform:scale(.82); transform-origin:right center }
+  .towers { grid-column:1 / -1 }
+  .tower { flex-direction:row; justify-content:flex-start; gap:7px; min-height:58px; padding:4px 10px; text-align:left; font-size:16px }
+  .tower img { width:50px; height:50px }
+}
+@media(min-width:701px) and (max-width:1010px) {
+  .element { grid-template-columns:26% 1fr; grid-template-rows:40px 36px }
+  .element h3 { grid-area:1 / 1 / 3 / 2; justify-content:center }
+  .element:has(.unlock:not([hidden])) h3,.element.forced h3 { grid-row:1 }
+  .sticker,.unlock { grid-area:2 / 1; justify-self:center; padding:0; margin:0 }
+  .sticker { position:static; transform-origin:center; margin:-9px 0 }
+  .towers { grid-area:1 / 2 / 3 / 3 }
+  .tower { padding:5px; text-align:center; justify-content:center }
+  .tower img { width:54px; height:54px }
 }
 @media(max-width:700px) {
-  .page { margin-top:6px; padding:0 5px }
-  .frame { padding:4px; border-width:3px; gap:4px }
-  header.cell { padding:6px 6px 7px }
-  .subtitle { font-size:.9rem }
-  .settings { padding:4px 6px; gap:6px }
-  .settings label { font-size:14px }
-  .settings select { min-width:0; flex:1 }
-  .settings select,.settings button,#reset { min-height:34px }
-  .win-bar h2 { font-size:1.05rem }
-  .slots { gap:3px; grid-template-columns:.74fr 1fr 1fr 1fr }
-  .slot { min-height:72px; font-size:.73rem; padding:2px }
-  .slot img { width:26px; height:26px }
-  .slot small { font-size:.7rem }
-  .farm small span { display:none }
-  .elements-tray { padding:4px }
-  .elements { gap:7px }
-  .element { display:grid; grid-template-columns:1fr auto; grid-template-rows:auto auto }
-  .element h3,.element:has(.unlock:not([hidden])) h3 {
-    grid-row:1; grid-column:1 / 3; font-size:1rem; border-right:0; border-bottom:2px groove var(--hi);
-  }
-  .badge { display:inline-flex; align-items:center; gap:3px }
-  .unlock.forced-plaque { display:none !important }
-  .unlock {
-    grid-row:1; grid-column:2; align-self:center; margin:0 5px 0 0;
-    padding:2px 6px; font-size:.79rem; min-height:0;
-    background:#05081d; border:1px solid rgba(255,255,255,.38);
-  }
-  .towers { grid-row:2; grid-column:1 / 3; padding:6px }
-  .tower { min-height:45px; padding:3px 4px; gap:4px; font-size:12px }
-  .tower img { width:29px; height:29px }
+  .page { margin-top:6px; padding:0 4px }
+  .frame { border-width:9px }
+  header { height:242px; padding-bottom:28px; background-position:-124px 100% }
+  h1 { padding-top:16px; margin-bottom:-8px }
+  h1 img { width:auto; max-width:100%; image-rendering:pixelated }
+  .snowman { bottom:108px; left:-2px } .snowman.r { right:-2px }
+  .pop:nth-of-type(1) { left:-4% } .pop:nth-of-type(3) { left:70% }
+  .sponsor { font-size:16px }
+  .settings { gap:6px; margin-top:4px; padding:0 4px }
+  .settings::before,.settings::after { display:none }
+  .settings label { font-size:15px }
+  #forced { min-width:0; width:126px; font-size:16px }
+  #forced,#roll { height:36px }
+  main { padding:12px 8px 9px }
+  .loadout { padding:4px 0 14px; gap:4px; grid-template-columns:.8fr 1fr 1fr 1fr }
+  .loadout::after { bottom:5px; height:4px }
+  h2 { font-size:23px } #reset { min-height:32px }
+  .slot { padding:1px; font-size:12px }
+  .slot img { width:38px; height:38px }
+  .slot small { font-size:12px; margin-top:1px }
+  .boom { height:43px; top:0 }
+  .slot.empty { font-size:14px }
+  .tower { min-height:54px; padding:3px 4px; gap:4px; font-size:14px }
+  .tower[aria-pressed="true"]::after { width:16px; height:16px; background-size:contain; background-repeat:no-repeat }
+  .tower img { width:46px; height:46px }
 }
-@media(max-width:380px) {
-  .settings label { font-size:12.5px }
-  .settings button { padding-inline:6px }
-  .slot { font-size:.67rem }
-  .slot small { font-size:.64rem }
-  .element h3,.element:has(.unlock:not([hidden])) h3 { font-size:.9rem }
-  .tower { font-size:11px; padding-inline:2px; gap:2px }
-  .tower img { width:25px; height:25px }
-  .unlock { font-size:.72rem; gap:2px; padding:2px 4px }
+@media(max-width:400px) {
+  .unlock small { display:block; font-size:12px }
+  .unlock { gap:2px; padding-right:4px; font-size:13px }
+}
+@media(max-width:379px) {
+  .frame { border-inline-width:6px }
+  h1 img { image-rendering:auto }
+  .sponsor { font-size:15px }
+  .settings { gap:4px; padding:0 }
+  .settings label { font-size:13px }
+  #forced { width:117px; padding:0 2px }
+  #roll { font-size:17px; gap:2px }
+  .slot { font-size:11px }
+  .slot small { font-size:11px }
+  .slot .lock { display:none }
+  .slot.pick small,.slot.target small { font-size:12px }
+  .sticker { transform:scale(.74) }
+  .tower { font-size:13px; gap:3px; padding-inline:3px }
+  .tower img { width:42px; height:42px }
+  .element h3 { font-size:17px; gap:3px }
+}
+@media(min-height:480px) {
+  .tower { scroll-margin-top:155px }
+}
+@media(max-height:479px) {
+  .loadout { position:relative }
+}
+@media(prefers-reduced-motion:reduce) {
+  .lights,.snowman,.pop,.icon,.sticker,.glint,#roll.rolling i { animation:none }
+  .pop { background-position-x:-448px }
 }
 </style>
 </head>
 <body>
-<div id="snowfield" aria-hidden="true"></div>
-<div id="trail" aria-hidden="true"></div>
-<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <symbol id="elixir" viewBox="0 0 32 36">
-      <g shape-rendering="crispEdges">
-        <g fill="none" stroke="currentColor" stroke-width="1">
-          <circle class="bubble" cx="14" cy="6" r="1.5"/>
-          <circle class="bubble late" cx="19" cy="7" r="1"/>
-        </g>
-        <path fill="#8b5a2b" d="M12 5h8v3h-8Z"/>
-        <path fill="#c68b48" d="M13 5h5v2h-5Z"/>
-        <path fill="#4744a8" d="M10 8h12v5h-1v4h2v2h3v2h2v3h2v7h-2v2h-3v2H7v-2H4v-2H2v-7h2v-3h2v-2h3v-2h2v-4h-1Z"/>
-        <path fill="#b5ecff" d="M11 9h10v3h-2v6h3v2h3v2h2v3h1v5h-2v2h-3v1H9v-1H6v-2H4v-5h1v-3h2v-2h3v-2h3v-6h-2Z"/>
-        <path fill="#4d6adc" d="M14 13h4v6h2v2h3v2H9v-2h3v-2h2Z"/>
-        <path fill="var(--shade)" d="M6 23h20v3h1v3h-2v2h-3v1H10v-1H7v-2H5v-3h1Z"/>
-        <path fill="currentColor" d="M7 22h6v1h6v-2h4v2h2v5h-3v2h-8v-1H9v-2H7Z"/>
-        <path fill="#fff" d="M11 9h8v1h-8ZM8 20h3v2H8ZM6 22h2v4H6Zm9 1h2v2h-2Zm4 4h2v1h-2Z"/>
-        <path fill="#ffe76b" d="M26 10h1v3h3v1h-3v3h-1v-3h-3v-1h3ZM5 14h1v2h2v1H6v2H5v-2H3v-1h2Z"/>
-      </g>
-    </symbol>
-
-    <!-- 5 Chunky 16x16 Outlined Pixel-Art Element Clip-Art Icons -->
-    <symbol id="fireworks" viewBox="0 0 16 16">
-      <g shape-rendering="crispEdges">
-        <path fill="#280000" d="M6 0h4v4H6Zm0 12h4v4H6ZM0 6h4v4H0Zm12 0h4v4h-4ZM2 2h3v3H2Zm9 0h3v3h-3ZM2 11h3v3H2Zm9 0h3v3h-3ZM5 5h6v6H5Z"/>
-        <path fill="#ffff33" d="M7 1h2v3H7Zm0 11h2v3H7ZM1 7h3v2H1Zm11 0h3v2h-3ZM3 3h2v2H3Zm8 0h2v2h-2ZM3 11h2v2H3Zm8 0h2v2h-2Z"/>
-        <path fill="#ff4422" d="M7 4h2v2H7Zm0 4h2v2H7ZM4 7h2v2H4Zm6 0h2v2h-2Z"/>
-        <path fill="#ffffff" d="M6 6h4v4H6Z"/>
-        <path fill="#ff8800" d="M7 7h2v2H7Z"/>
-      </g>
-    </symbol>
-    <symbol id="presents" viewBox="0 0 16 16">
-      <g shape-rendering="crispEdges">
-        <path fill="#002b0d" d="M1 4h14v11H1ZM3 0h10v4H3Z"/>
-        <path fill="#18b848" d="M2 5h12v3H2Zm1 4h10v5H3Z"/>
-        <path fill="#44ff77" d="M2 5h12v1H2Zm1 4h2v5H3Z"/>
-        <path fill="#ffcc00" d="M7 4h2v11H7ZM2 7h12v2H2ZM4 1h3v2H4Zm5 0h3v2H9ZM6 2h4v2H6Z"/>
-        <path fill="#ffff88" d="M5 1h1v1H5Zm5 0h1v1h-1ZM7 5h1v9H7Z"/>
-      </g>
-    </symbol>
-    <symbol id="snowflakes" viewBox="0 0 16 16">
-      <g shape-rendering="crispEdges">
-        <path fill="#142654" d="M6 0h4v16H6ZM0 6h16v4H0ZM2 2h3v3H2Zm9 0h3v3h-3ZM2 11h3v3H2Zm9 0h3v3h-3Z"/>
-        <path fill="#ffffff" d="M7 1h2v14H7ZM1 7h14v2H1ZM3 3h2v2H3Zm8 0h2v2h-2ZM3 11h2v2H3Zm8 0h2v2h-2ZM5 5h6v6H5Z"/>
-        <path fill="#55ddff" d="M5 2h2v2H5Zm4 0h2v2H9ZM2 5h2v2H2Zm10 0h2v2h-2ZM2 9h2v2H2Zm10 0h2v2h-2ZM5 12h2v2H5Zm4 0h2v2H9ZM6 6h4v4H6Z"/>
-        <path fill="#ffffff" d="M7 7h2v2H7Z"/>
-      </g>
-    </symbol>
-    <symbol id="icicles" viewBox="0 0 16 16">
-      <g shape-rendering="crispEdges">
-        <path fill="#042244" d="M0 1h16v3H0Zm1 3h4v7H1Zm5 0h4v11H6Zm5 0h4v6h-4Z"/>
-        <path fill="#33ccff" d="M1 2h14v2H1Zm1 2h2v5H2Zm1 5h1v2H3Zm4-5h2v8H7Zm1 8h1v3H8Zm4-8h2v4h-2Zm1 4h1v2h-1Z"/>
-        <path fill="#ffffff" d="M1 2h14v1H1Zm1 2h1v4H2Zm5 0h1v7H7Zm5 0h1v3h-1Z"/>
-      </g>
-    </symbol>
-    <symbol id="sparklers" viewBox="0 0 16 16">
-      <g shape-rendering="crispEdges">
-        <path fill="#2a0c00" d="M8 0h4v12H8ZM4 4h12v4H4ZM5 1h3v3H5Zm7 0h3v3h-3ZM5 8h3v3H5Zm7 0h3v3h-3ZM0 13h3v3H0Zm2-2h3v3H2Zm2-2h3v3H4Z"/>
-        <path fill="#995522" d="M1 14h2v1H1Zm1-1h2v1H2Zm1-1h2v1H3Zm1-1h2v1H4Zm1-1h2v1H5Zm1-1h2v1H6Z"/>
-        <path fill="#ff8800" d="M9 1h2v10H9ZM5 5h10v2H5ZM6 2h2v2H6Zm6 0h2v2h-2ZM6 8h2v2H6Zm6 0h2v2h-2Z"/>
-        <path fill="#ffff44" d="M9 2h2v8H9ZM6 5h8v2H6Z"/>
-        <path fill="#ffffff" d="M9 5h2v2H9ZM2 2h2v2H2Zm11 10h2v2h-2Z"/>
-      </g>
-    </symbol>
-
-    <symbol id="dice" viewBox="0 0 24 24">
-      <rect x="3" y="3" width="18" height="18" rx="3"/>
-      <path stroke-width="3" d="M8 8h0m8 0h0m-4 4h0m-4 4h0m8 0h0"/>
-    </symbol>
-    <symbol id="lock" viewBox="0 0 24 24">
-      <rect x="4" y="10" width="16" height="12" rx="1"/><path d="M7 10V7a5 5 0 0 1 10 0v3"/>
-    </symbol>
-    <symbol id="reset-icon" viewBox="0 0 24 24">
-      <path d="M3 4v6h6M3.5 10a9 9 0 1 1 2 8"/>
-    </symbol>
-  </defs>
-</svg>
-
 <div class="page">
   <div class="frame">
-    <header class="cell">
-      <div class="banner-row">
-        <svg class="potion" aria-hidden="true" viewBox="0 0 32 36"><use href="#elixir"/></svg>
-        <div class="wordart-wrap">
-          <h1 class="sr-only">Frost Alchemist</h1>
-          <svg class="wordart" viewBox="0 0 700 116" aria-hidden="true">
-            <defs>
-              <path id="wa-wave" d="M 22,84 C 175,36 275,108 358,76 C 445,42 555,96 678,64"/>
-              <linearGradient id="wa-fill" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stop-color="#ffffff"/>
-                <stop offset="22%" stop-color="#78ffff"/>
-                <stop offset="47%" stop-color="#2884ff"/>
-                <stop offset="53%" stop-color="#ffea3b"/>
-                <stop offset="78%" stop-color="#ff6fd2"/>
-                <stop offset="100%" stop-color="#66ffcc"/>
-              </linearGradient>
-            </defs>
-            <g transform="translate(112,69) scale(1,0.26) skewX(-34)">
-              <text class="wa-shadow"><textPath href="#wa-wave" startOffset="50%">Frost Alchemist</textPath></text>
-            </g>
-            <text class="wa-ext" fill="#060e36" stroke="#030720" stroke-width="2.4" paint-order="stroke" transform="translate(-9.00,10.35)"><textPath href="#wa-wave" startOffset="50%">Frost Alchemist</textPath></text>
-            <text class="wa-ext" fill="#060e36" stroke="#030720" stroke-width="2.4" paint-order="stroke" transform="translate(-8.00,9.20)"><textPath href="#wa-wave" startOffset="50%">Frost Alchemist</textPath></text>
-            <text class="wa-ext" fill="#060e36" stroke="#030720" stroke-width="2.4" paint-order="stroke" transform="translate(-7.00,8.05)"><textPath href="#wa-wave" startOffset="50%">Frost Alchemist</textPath></text>
-            <text class="wa-ext" fill="#0f2378" stroke="#030720" stroke-width="2.4" paint-order="stroke" transform="translate(-6.00,6.90)"><textPath href="#wa-wave" startOffset="50%">Frost Alchemist</textPath></text>
-            <text class="wa-ext" fill="#0f2378" stroke="#030720" stroke-width="2.4" paint-order="stroke" transform="translate(-5.00,5.75)"><textPath href="#wa-wave" startOffset="50%">Frost Alchemist</textPath></text>
-            <text class="wa-ext" fill="#0f2378" stroke="#030720" stroke-width="2.4" paint-order="stroke" transform="translate(-4.00,4.60)"><textPath href="#wa-wave" startOffset="50%">Frost Alchemist</textPath></text>
-            <text class="wa-ext" fill="#1e44be" stroke="#030720" stroke-width="2.4" paint-order="stroke" transform="translate(-3.00,3.45)"><textPath href="#wa-wave" startOffset="50%">Frost Alchemist</textPath></text>
-            <text class="wa-ext" fill="#1e44be" stroke="#030720" stroke-width="2.4" paint-order="stroke" transform="translate(-2.00,2.30)"><textPath href="#wa-wave" startOffset="50%">Frost Alchemist</textPath></text>
-            <text class="wa-ext" fill="#1e44be" stroke="#030720" stroke-width="2.4" paint-order="stroke" transform="translate(-1.00,1.15)"><textPath href="#wa-wave" startOffset="50%">Frost Alchemist</textPath></text>
-            <text class="wa-face"><textPath href="#wa-wave" startOffset="50%">Frost Alchemist</textPath></text>
-          </svg>
-        </div>
-        <svg class="potion ice" aria-hidden="true" viewBox="0 0 32 36"><use href="#elixir"/></svg>
-      </div>
-      <p class="subtitle"><span class="tilde">~*~</span> <a class="sponsor-link" target="_blank" rel="noopener">Sponsored by Tower Battles Practice</a> <span class="tilde">~*~</span></p>
-    </header>
-
-    <main>
+    <header>
+      <i class="pop sprite"></i><i class="pop sprite"></i><i class="pop sprite"></i>
+      <div class="lights sprite"></div>
+      <div class="snowman sprite"></div><div class="snowman r sprite"></div>
+      <h1><picture><source media="(max-width:700px)" srcset="img/title-m.png" width="330" height="150"><img src="img/title.png" width="712" height="150" alt="Frost Alchemist"><i class="glint sprite" style="left:8%;top:18%"></i><i class="glint sprite" style="left:46%;top:60%;animation-delay:-.3s"></i><i class="glint sprite" style="left:88%;top:34%;animation-delay:-.6s"></i></picture></h1>
+      <p class="sponsor">~*~ <a id="sponsor" target="_blank" rel="noopener">Sponsored by Tower Battles Practice</a> ~*~</p>
       <div class="settings">
         <label for="forced">Forced Element:</label>
         <select id="forced"><option value="">None</option></select>
-        <button id="roll-forced" aria-label="Roll forced element"><svg aria-hidden="true"><use href="#dice"/></svg>Roll</button>
+        <button id="roll" aria-label="Roll forced element"><i class="sprite"></i>Roll</button>
       </div>
-
-      <section class="loadout-wrap" aria-labelledby="loadout-heading">
-        <div class="win-bar">
-          <h2 id="loadout-heading"><svg class="px" aria-hidden="true" viewBox="0 0 32 36" style="color:#26f7ff;--shade:#0e6be0"><use href="#elixir"/></svg>Loadout</h2>
-          <button id="reset"><svg aria-hidden="true"><use href="#reset-icon"/></svg>Reset picks</button>
+    </header>
+    <main>
+      <section class="loadout" aria-labelledby="loadout-heading">
+        <div class="loadout-head">
+          <h2 id="loadout-heading" aria-label="Loadout"><b>L</b><b>o</b><b>a</b><b>d</b><b>o</b><b>u</b><b>t</b></h2>
+          <button id="reset" aria-label="Reset picks">Reset picks</button>
         </div>
-        <div class="slots">
-          <div class="slot farm">
-            <img src="../slotting/icons/Farm.png" alt="">
-            Farm
-            <small><svg aria-label="Required"><use href="#lock"/></svg><span>Required</span></small>
-          </div>
-          <div class="slot empty" id="first"></div>
-          <div class="slot empty" id="second"></div>
-          <div class="slot combo-slot" aria-live="polite"></div>
-        </div>
+        <div class="slot"><img src="../slotting/icons/Farm.png" alt="">Farm<small><i class="lock sprite"></i>Required</small></div>
+        <div class="slot" id="first"></div>
+        <div class="slot" id="second"></div>
+        <div class="slot" id="combo" aria-live="polite"></div>
       </section>
-
-      <div class="elements-tray">
-        <div class="elements"></div>
-      </div>
+      <div class="elements"></div>
     </main>
   </div>
 </div>
+<canvas id="snow" aria-hidden="true"></canvas>
 <script>
-const sponsorHref = ["https:", "", ["dis", "cord.gg"].join(""), ["Ze7f", "wbr3CF"].join("")].join("/");
-document.querySelectorAll(".sponsor-link").forEach(link => link.href = sponsorHref);
+document.getElementById("sponsor").href = ["https:", "", ["dis", "cord.gg"].join(""), ["Ze7f", "wbr3CF"].join("")].join("/");
 
 const elements = [
-  { id:"fireworks",  name:"Fireworks",  hi:"#ff3b3b", barTop:"#ff5c5c", barBot:"#a80014", bg:"#26050c", ink:"#ffffff", shadow:"1px 1px 0 #4a0000", towers:["Golden Scout", "Enforcer"] },
-  { id:"presents",   name:"Presents",   hi:"#22ee66", barTop:"#48ff82", barBot:"#007a28", bg:"#04210e", ink:"#002208", shadow:"1px 1px 0 #99ffbb", towers:["Cryo-Gunner", "Patrol"] },
-  { id:"snowflakes", name:"Snowflakes", hi:"#e4eeff", barTop:"#ffffff", barBot:"#8ea8dc", bg:"#111b3a", ink:"#06123a", shadow:"1px 1px 0 #ffffff", towers:["Soldier", "Mercenary"] },
-  { id:"icicles",    name:"Icicles",    hi:"#22e4ff", barTop:"#7cf5ff", barBot:"#0077b8", bg:"#041d30", ink:"#001830", shadow:"1px 1px 0 #b8ffff", towers:["Tuber", "Flamethrower"] },
-  { id:"sparklers",  name:"Sparklers",  hi:"#ffbb11", barTop:"#ffee55", barBot:"#c25e00", bg:"#261403", ink:"#280a00", shadow:"1px 1px 0 #ffee99", towers:["Barracks", "Tweeter"] },
+  { id:"fireworks",  name:"Fireworks",  head:"#cc0033", body:"#ffdaea", dark:"#a00035", ink:"#ffff66", shadow:"1px 2px #600033", stripe:"#ff0000", towers:["Golden Scout", "Aviator"] },
+  { id:"presents",   name:"Presents",   head:"#007633", body:"#ceffce", dark:"#006622", ink:"#ffffff", shadow:"1px 2px #003311", stripe:"#009933", towers:["Patrol", "Commando"] },
+  { id:"snowflakes", name:"Snowflakes", head:"#ffffff", body:"#dde8ff", dark:"#003399", ink:"#0033cc", shadow:"2px 2px #99bbff", stripe:"#6699ff", towers:["Soldier", "Mercenary"] },
+  { id:"icicles",    name:"Icicles",    head:"#00ccff", body:"#ccffff", dark:"#005588", ink:"#000066", shadow:"1px 1px #bffaff", stripe:"#00aaee", towers:["Tuber", "Golden Commando"] },
+  { id:"sparklers",  name:"Sparklers",  head:"#ff9900", body:"#fff3ba", dark:"#8b3300", ink:"#570900", shadow:"1px 1px #ffff99", stripe:"#ff8800", towers:["Barracks", "Tweeter"] },
 ];
 const byId = new Map(elements.map(el => [el.id, el]));
 const slug = name => name.toLowerCase().replace(/ /g, "-");
@@ -541,16 +303,16 @@ for (const el of elements) {
 }
 
 const combos = [
-  ["fireworks",  "presents",   "Phaser"],
-  ["fireworks",  "snowflakes", "Railgunner"],
+  ["fireworks",  "presents",   "Sniper"],
+  ["fireworks",  "snowflakes", "Phaser"],
   ["fireworks",  "icicles",    "Patrioteer"],
-  ["fireworks",  "sparklers",  "Zed"],
-  ["presents",   "snowflakes", "Aviator"],
-  ["presents",   "icicles",    "DJ"],
-  ["presents",   "sparklers",  "Marksman"],
-  ["snowflakes", "icicles",    "Golden Commando"],
-  ["snowflakes", "sparklers",  "Shotgunner"],
-  ["icicles",    "sparklers",  "Commander"],
+  ["fireworks",  "sparklers",  "Cryo-Gunner"],
+  ["presents",   "snowflakes", "DJ"],
+  ["presents",   "icicles",    "Commander"],
+  ["presents",   "sparklers",  "Shotgunner"],
+  ["snowflakes", "icicles",    "Scout"],
+  ["snowflakes", "sparklers",  "Flamethrower"],
+  ["icicles",    "sparklers",  "Fragger"],
 ].map(([a, b, tower]) => ({ a:byId.get(a), b:byId.get(b), tower }));
 
 const comboKey = (a, b) => {
@@ -562,7 +324,6 @@ const comboFor = (a, b) => a && b && a !== b ? comboMap.get(comboKey(a, b)) : nu
 
 const $ = selector => document.querySelector(selector);
 const image = name => `<img src="../slotting/icons/${name.replace(/[ -]/g, "_")}.png" alt="">`;
-const elIcon = id => `<svg class="px" aria-hidden="true"><use href="#${id}"/></svg>`;
 
 let forced = null;
 // Map<Element, string | null> of size 0..2. When forced is set, forced is always present as a key.
@@ -669,30 +430,23 @@ function update() {
   render();
 }
 
+const icon = (el, right) => `<i class="icon sprite${right ? " r" : ""}" style="--row:${elements.indexOf(el) * -32}px"></i>`;
+const theme = (node, el) => { for (const key of ["head", "body", "dark", "ink", "shadow", "stripe"]) node.style.setProperty("--" + key, el[key]); };
+
 function buildElement(el) {
   const card = document.createElement("section");
   card.className = "element";
   card.id = `el-${el.id}`;
-  card.style.setProperty("--hi", el.hi);
-  card.style.setProperty("--bar-top", el.barTop);
-  card.style.setProperty("--bar-bot", el.barBot);
-  card.style.setProperty("--bg-tint", el.bg);
-  card.style.setProperty("--head-ink", el.ink);
-  card.style.setProperty("--head-shadow", el.shadow);
-  card.innerHTML = `
-    <h3>${elIcon(el.id)}${el.name}<span class="badge" hidden><svg aria-hidden="true"><use href="#lock"/></svg> Forced!</span></h3>
-    <div class="towers"></div>
-    <div class="unlock" id="result-${el.id}" hidden></div>
-  `;
-  const list = card.querySelector(".towers");
+  theme(card, el);
+  card.innerHTML = `<h3>${icon(el)}${el.name}${icon(el, true)}</h3><div class="towers"></div><div class="unlock" id="result-${el.id}" hidden></div><div class="sticker sprite" role="img" aria-label="Forced" hidden></div>`;
   for (const tower of el.towers) {
     const btn = document.createElement("button");
     btn.className = "tower";
     btn.id = `tw-${slug(tower)}`;
-    btn.innerHTML = image(tower) + `<span>${tower.replace("Flamethrower", "Flame<wbr>thrower")}</span>`;
+    btn.innerHTML = image(tower) + `<span>${tower}</span>`;
     btn.setAttribute("aria-label", `${el.name} ${tower}`);
     btn.onclick = () => toggleTower(el, tower);
-    list.append(btn);
+    card.querySelector(".towers").append(btn);
   }
   $(".elements").append(card);
   return card;
@@ -702,13 +456,10 @@ function renderPick(id, entry, placeholder) {
   const [el, tower] = entry || [];
   const slot = document.createElement(tower ? "button" : "div");
   slot.id = id;
-  if (el) {
-    slot.style.setProperty("--hi", el.hi);
-  }
+  if (el) theme(slot, el);
   if (tower) {
     slot.className = "slot pick";
-    const label = tower.replace(/^(Flame|Merce)/, "$1<wbr>");
-    slot.innerHTML = image(tower) + `<span>${label}</span><small>${el.name}</small>`;
+    slot.innerHTML = image(tower) + `<span>${tower}</span><small>${el.name}</small>`;
     slot.setAttribute("aria-label", `Remove ${tower} (${el.name})`);
     slot.title = `Remove ${tower}`;
     slot.onclick = event => {
@@ -717,10 +468,10 @@ function renderPick(id, entry, placeholder) {
     };
   } else if (el) {
     slot.className = "slot target";
-    slot.innerHTML = elIcon(el.id) + `<span>${el.name}</span><small>${el === forced ? "Forced!" : "Pick one"}</small>`;
+    slot.innerHTML = icon(el) + `<span>${el.name}</span><small>${el === forced ? "Forced!" : "Pick one"}</small>`;
   } else {
     slot.className = "slot empty";
-    slot.textContent = placeholder;
+    slot.innerHTML = `<b>?</b>${placeholder}`;
   }
   $(`#${id}`).replaceWith(slot);
 }
@@ -731,19 +482,14 @@ function renderLoadout() {
   renderPick("second", entries[1], "Element 2");
 
   const combo = activeCombo();
-  const slot = $(".combo-slot");
-  slot.classList.toggle("filled", Boolean(combo));
-  const key = combo ? `${combo.tower}:${combo.a.id}+${combo.b.id}` : "";
-  if (slot.dataset.combo === key) return;
-  slot.dataset.combo = key;
-  if (combo) {
-    const label = combo.tower.replace(/^(Rail|Shot|Patrio|Comman)/, "$1<wbr>");
-    slot.classList.remove("empty");
-    slot.innerHTML = image(combo.tower) + `<span>${label}</span><small style="color:#ffd966">${combo.a.name} + ${combo.b.name}</small>`;
-  } else {
-    slot.classList.add("empty");
-    slot.innerHTML = `<span>Slot 4</span>`;
-  }
+  const slot = $("#combo");
+  slot.className = combo ? "slot filled" : "slot empty";
+  const name = combo ? combo.tower : `Slot 4:${anchorElement()?.id}`;
+  if (slot.dataset.shown === name) return;
+  slot.dataset.shown = name;
+  slot.innerHTML = combo
+    ? `<i class="boom"></i>${image(combo.tower)}<span>${combo.tower.replace("Flamethrower", "Flame<wbr>thrower")}</span><small>Slot 4</small>`
+    : `<i class="flask" style="--liquid:${anchorElement()?.stripe || "transparent"}"></i>Slot 4`;
 }
 
 function renderElements() {
@@ -751,24 +497,14 @@ function renderElements() {
   elCards.forEach((card, i) => {
     const el = elements[i];
     const enabled = canPickElement(el);
-    const isForced = el === forced;
     const result = comboFor(anchor, el);
-    card.classList.toggle("forced", isForced);
+    card.classList.toggle("forced", el === forced);
     card.classList.toggle("inactive", !enabled);
-    card.querySelector(".badge").hidden = !isForced;
+    card.querySelector(".sticker").hidden = el !== forced;
 
     const info = card.querySelector(".unlock");
-    info.classList.toggle("forced-plaque", isForced);
-    if (isForced) {
-      info.hidden = false;
-      info.innerHTML = `<svg aria-hidden="true"><use href="#lock"/></svg><span>★ Forced ★</span>`;
-    } else if (result) {
-      info.hidden = false;
-      info.innerHTML = `<span>Slot 4:</span>${image(result.tower)}<strong>${result.tower}</strong>`;
-    } else {
-      info.hidden = true;
-      info.innerHTML = "";
-    }
+    info.hidden = !result;
+    info.innerHTML = result ? `${image(result.tower)}<span><small>Slot 4:</small> ${result.tower}</span>` : "";
     card.querySelectorAll(".tower").forEach((btn, j) => {
       const tower = el.towers[j];
       const selected = picks.get(el) === tower;
@@ -788,82 +524,75 @@ function render() {
   renderElements();
 }
 
-// ---- Decorations: JS snow & rainbow cursor sparkles ----
-const motion = matchMedia("(prefers-reduced-motion: reduce)");
-let moving = true;
-
-const field = $("#snowfield");
-const flakes = [];
-const snowColors = ["#ffffff", "#cceeff", "#ddddff", "#ffffcc", "#bbffff", "#e6d8ff"];
-const snowFonts = ["Times New Roman", "Comic Sans MS", "Georgia", "Verdana", "Courier New"];
-function resetFlake(f, top) {
-  f.x = Math.random() * innerWidth;
-  f.y = top ? -30 : Math.random() * innerHeight;
-  f.speed = 0.35 + Math.random() * 1.1;
-  f.amp = 6 + Math.random() * 22;
-  f.phase = Math.random() * Math.PI * 2;
-  f.step = 0.01 + Math.random() * 0.03;
-}
-const flakeCount = innerWidth < 700 ? 18 : 36;
-for (let i = 0; i < flakeCount; i++) {
-  const node = document.createElement("i");
-  node.textContent = i % 4 === 0 ? "❄" : (i % 3 === 0 ? "·" : "*");
-  node.style.color = snowColors[i % snowColors.length];
-  node.style.fontFamily = snowFonts[i % snowFonts.length];
-  node.style.fontSize = 10 + Math.random() * 13 + "px";
-  const f = { node };
-  resetFlake(f, false);
-  flakes.push(f);
-  field.append(node);
-}
-let last = performance.now();
-function tick(now) {
-  const dt = Math.min(3, (now - last) / 16.7);
-  last = now;
-  if (moving) {
-    for (const f of flakes) {
-      f.y += f.speed * dt;
-      f.phase += f.step * dt;
-      if (f.y > innerHeight + 10) resetFlake(f, true);
-      f.node.style.transform = `translate(${f.x + Math.sin(f.phase) * f.amp}px,${f.y}px)`;
-    }
-  }
-  requestAnimationFrame(tick);
-}
-requestAnimationFrame(tick);
-
-const trail = $("#trail");
-const trailColors = ["#ff3030", "#ff9900", "#ffff00", "#33ff33", "#00ffff", "#6699ff", "#ff66ff", "#ffffff"];
-let lastSpark = 0;
-if (matchMedia("(pointer: fine)").matches) {
-  addEventListener("mousemove", event => {
-    if (!moving || event.timeStamp - lastSpark < 45) return;
-    lastSpark = event.timeStamp;
-    const spark = document.createElement("i");
-    spark.textContent = Math.random() < 0.5 ? "✦" : "*";
-    spark.style.color = trailColors[Math.floor(Math.random() * trailColors.length)];
-    spark.style.left = event.clientX + 6 + "px";
-    spark.style.top = event.clientY + 4 + "px";
-    spark.onanimationend = () => spark.remove();
-    trail.append(spark);
-  });
-}
-
-function setMotion(enabled) {
-  moving = enabled;
-  document.body.classList.toggle("still", !enabled);
-  if (!enabled) trail.replaceChildren();
-}
-setMotion(!motion.matches);
-motion.onchange = () => setMotion(!motion.matches);
-
 for (const el of elements) $("#forced").add(new Option(el.name, el.id));
 $("#forced").onchange = event => setForced(byId.get(event.target.value) || null);
 const elCards = elements.map(buildElement);
-$("#roll-forced").onclick = () => setForced(elements[Math.floor(Math.random() * elements.length)]);
+$("#roll").onclick = () => {
+  setForced(elements[Math.floor(Math.random() * elements.length)]);
+  $("#roll").classList.remove("rolling");
+  void $("#roll").offsetWidth; // restart the die
+  $("#roll").classList.add("rolling");
+};
 $("#reset").onclick = resetPicks;
 window.addEventListener("popstate", loadFromUrl);
 loadFromUrl();
+
+// ---- Decorations: snow, cursor sparkles, wandering fireworks ----
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+const snow = $("#snow"), pen = snow.getContext("2d");
+const shapes = [["##", "##"], [" # ", "###", " # "], ["#  #  #", " # # # ", "  ###  ", "#######", "  ###  ", " # # # ", "#  #  #"]];
+const stamp = (shape, x, y, color) => {
+  pen.fillStyle = color;
+  shape.forEach((row, j) => [...row].forEach((dot, i) => { if (dot === "#") pen.fillRect((x | 0) + i, (y | 0) + j, 1, 1); }));
+};
+let flakes = [], sparks = [], last = 0;
+function sizeSnow() {
+  snow.width = innerWidth;
+  snow.height = innerHeight;
+  const count = Math.min(110, Math.round(innerWidth * innerHeight / 13000));
+  while (flakes.length < count) flakes.push({ x:Math.random() * innerWidth, y:Math.random() * innerHeight, kind:[0, 0, 0, 1, 1, 2][flakes.length % 6], speed:.4 + Math.random() * .9, sway:Math.random() * 6.3 });
+  flakes.length = count;
+}
+function tick(now) {
+  if (still.matches) return pen.clearRect(0, 0, snow.width, snow.height);
+  const step = Math.min(3, (now - last) / 16.7);
+  last = now;
+  pen.clearRect(0, 0, snow.width, snow.height);
+  for (const f of flakes) {
+    f.y += f.speed * step;
+    f.sway += .02 * step;
+    if (f.y > innerHeight) { f.y = -8; f.x = Math.random() * innerWidth; }
+    stamp(shapes[f.kind], f.x + Math.sin(f.sway) * 14, f.y, f.kind ? "#ffffff" : "#e6f2ff");
+  }
+  sparks = sparks.filter(s => (s.life -= .025 * step) > 0);
+  for (const s of sparks) {
+    s.y += .7 * step;
+    stamp(shapes[s.life > .55 ? 2 : s.life > .25 ? 1 : 0], s.x, s.y, s.color);
+  }
+  requestAnimationFrame(tick);
+}
+sizeSnow();
+addEventListener("resize", sizeSnow);
+requestAnimationFrame(tick);
+still.onchange = () => requestAnimationFrame(tick);
+
+const colors = ["#ff0000", "#ff9900", "#ffff00", "#00ff00", "#00ffff", "#ff00ff", "#ffffff"];
+let lastSpark = 0;
+if (matchMedia("(pointer: fine)").matches) addEventListener("mousemove", event => {
+  if (still.matches || event.timeStamp - lastSpark < 45) return;
+  lastSpark = event.timeStamp;
+  sparks.push({ x:event.clientX + 6, y:event.clientY + 6, life:1, color:colors[Math.floor(Math.random() * colors.length)] });
+});
+// each burst picks a new patch of open sky, each glint a new bit of the title
+const pick = list => list[Math.floor(Math.random() * list.length)];
+document.querySelectorAll(".pop").forEach(pop => pop.addEventListener("animationiteration", () => {
+  pop.style.left = pick([0, 9, 11, 36, 58, 64, 70, 79, 88]) + Math.random() * 4 + "%";
+  pop.style.top = Math.random() * 40 - 16 + "px";
+}));
+document.querySelectorAll(".glint").forEach(glint => glint.addEventListener("animationiteration", () => {
+  glint.style.left = 4 + Math.random() * 92 + "%";
+  glint.style.top = 15 + Math.random() * 65 + "%";
+}));
 </script>
 </body>
 </html>
